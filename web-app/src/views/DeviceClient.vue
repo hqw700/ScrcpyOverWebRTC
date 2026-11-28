@@ -1,9 +1,20 @@
 <template>
-  <div class="device-panel-view" :class="{ 'is-mobile': isMobile, 'mobile-landscape': isMobile && isVideoLandscape && !isScreenLandscape, 'is-web-fullscreen': isWebFullscreen, 'is-camera-surveillance': isCameraMode }" @mousemove="onFsUiActivity" @touchstart.passive="onFsUiActivity">
+  <div class="device-panel-view" :class="{ 'is-mobile': isMobile, 'mobile-landscape': !windowMode && isMobile && isVideoLandscape && !isScreenLandscape, 'is-web-fullscreen': isWebFullscreen, 'is-camera-surveillance': isCameraMode }" @mousemove="onFsUiActivity" @touchstart.passive="onFsUiActivity">
     <!-- 主内容区 (视频部分) -->
     <div class="device-client-main">
       <!-- 主视频容器 -->
       <div class="video-wrapper" ref="containerRef">
+        <div v-if="windowMode" class="window-controls">
+          <button @click="showWindowApps = !showWindowApps">{{ $t('deviceClient.windowApps') }}</button>
+          <span v-if="webrtc.windowDeviceLocked?.value">{{ $t('deviceClient.windowLocked') }}</span>
+          <span v-if="webrtc.appWindowError?.value">{{ webrtc.appWindowError.value }}</span>
+        </div>
+        <section v-if="windowMode && showWindowApps && webrtc.appWindowReady?.value" class="window-apps">
+          <input v-model="windowSearch" type="search" :placeholder="$t('deviceClient.searchApps')" :aria-label="$t('deviceClient.searchApps')" />
+          <div><button v-for="app in filteredWindowApps" :key="app.package" :title="app.package" @click="openWindowApp(app.package)">
+            <img v-if="app.png" :src="'data:image/png;base64,' + app.png" width="36" height="36" alt="" />{{ app.name || app.package }}
+          </button><p v-if="!filteredWindowApps.length">{{ $t('deviceClient.noApps') }}</p></div>
+        </section>
         <!-- 监控专属 OSD 水印状态栏 -->
         <div v-if="isCameraMode" class="camera-osd-bar">
           <div class="osd-left">
@@ -56,10 +67,12 @@
           </svg>
         </button>
 
-        <!-- WebCodecs / WebSocket 极速锁相 Canvas 渲染器 -->
+        <!-- 解码器用首帧设置画布尺寸，避免连接时按浏览器默认的 300 × 150 切到横屏布局。 -->
         <canvas
           v-show="isCanvasRendering"
           ref="canvasElement"
+          width="0"
+          height="0"
           class="video-stream"
           :style="videoStreamStyle"
           @mousedown="onMouseDown"
@@ -137,6 +150,7 @@
         <!-- 视频流状态面板 (常规模式左上角) -->
         <div v-if="videoStats && !!localSettings.showStats && !isCameraMode" class="stats-badge">
           <span v-if="isWebSocketMode" class="stat-conn-type ws-pill" :title="$t('deviceClient.wsTcpStream')">{{ $t('deviceClient.wsStreamBadge') }}</span>
+          <span v-if="videoStats.codec">{{ videoStats.codec }}</span>
           <span class="stat-fps" :title="videoStats.fpsLabel ? $t('deviceClient.fpsLabelHint') : $t('deviceClient.realtimeFps')">{{ videoStats.fpsLabel || (videoStats.fps + 'fps') }}</span>
           <span class="stat-delimiter">|</span>
           <template v-if="!isWebSocketMode">
@@ -171,7 +185,7 @@
               <p class="error-msg">❌ {{ $t('deviceClient.connectFailed') }}</p>
               <p class="error-tip">{{ currentWebRTC.error.value }}</p>
               <button class="retry-btn" @click="retry">{{ $t('deviceClient.retry') }}</button>
-              <template v-if="!isWebSocketMode">
+              <template v-if="!windowMode && !isCameraMode && !isWebSocketMode">
                 <p class="error-tip ws-fallback-hint">{{ $t('deviceClient.wsFallbackHint') }}</p>
                 <button class="retry-btn ws-fallback-btn" @click="toggleStreamMode">⚡ {{ $t('deviceClient.switchToWs') }}</button>
               </template>
@@ -179,7 +193,7 @@
             <template v-else-if="currentWebRTC.status.value === 'disconnected'">
               <p class="error-msg">{{ $t('deviceClient.connectionLost') }}</p>
               <button class="retry-btn" @click="retry">{{ $t('deviceClient.reconnect') }}</button>
-              <template v-if="!isWebSocketMode">
+              <template v-if="!windowMode && !isCameraMode && !isWebSocketMode">
                 <p class="error-tip ws-fallback-hint">{{ $t('deviceClient.wsFallbackTimeout') }}</p>
                 <button class="retry-btn ws-fallback-btn" @click="toggleStreamMode">⚡ {{ $t('deviceClient.switchToWs') }}</button>
               </template>
@@ -213,6 +227,13 @@
                 {{ lens.icon }} {{ lens.shortName || lens.name }}
               </button>
               <div class="fab-divider"></div>
+              <template v-if="webrtc.cameraControlsReady?.value">
+                <CameraZoomSlider @step="webrtc.sendCameraControl($event)" />
+                <template v-if="availableLenses.find(isLensActive)?.torch">
+                  <button class="fab-item" @click="webrtc.sendCameraControl('torch_on')">{{ $t('deviceClient.cameraTorchOn') }}</button>
+                  <button class="fab-item" @click="webrtc.sendCameraControl('torch_off')">{{ $t('deviceClient.cameraTorchOff') }}</button>
+                </template>
+              </template>
               <div class="fab-section-title">{{ $t('deviceClient.hardwareRes') }}</div>
               <div class="fab-res-row">
                 <button 
@@ -282,7 +303,7 @@
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="5" rx="1"></rect><rect x="14" y="12" width="7" height="9" rx="1"></rect><rect x="3" y="16" width="7" height="5" rx="1"></rect></svg>
                 {{ groupControlStore.isGroupControlActive ? $t('deviceClient.cancelGroupControl') : $t('deviceClient.groupControl') }}
               </button>
-              <button class="fab-item" :class="{ 'group-active': isWebSocketMode }" @click="toggleStreamMode(); showMobileMenu=false">
+              <button v-if="!windowMode" class="fab-item" :class="{ 'group-active': isWebSocketMode }" @click="toggleStreamMode(); showMobileMenu=false">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
                 {{ isWebSocketMode ? $t('deviceClient.switchToWebRTC') : $t('deviceClient.switchToWs') }}
               </button>
@@ -438,7 +459,7 @@
           </svg>
           <span class="btn-text">{{ groupControlStore.isGroupControlActive ? $t('deviceClient.cancelGroupControl') : $t('deviceClient.groupControl') }}</span>
         </button>
-        <button class="sidebar-btn" :class="{ active: isWebSocketMode }" @click="toggleStreamMode" :title="isWebSocketMode ? $t('deviceClient.switchToWebRTC') : $t('deviceClient.switchToWs')">
+        <button v-if="!windowMode" class="sidebar-btn" :class="{ active: isWebSocketMode }" @click="toggleStreamMode" :title="isWebSocketMode ? $t('deviceClient.switchToWebRTC') : $t('deviceClient.switchToWs')">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
           </svg>
@@ -718,6 +739,14 @@
           </div>
         </div>
 
+        <div v-if="webrtc.cameraControlsReady?.value" class="cam-section">
+          <CameraZoomSlider @step="webrtc.sendCameraControl($event)" />
+          <div v-if="availableLenses.find(isLensActive)?.torch" class="cam-btn-grid">
+            <button class="cam-btn" @click="webrtc.sendCameraControl('torch_on')">{{ $t('deviceClient.cameraTorchOn') }}</button>
+            <button class="cam-btn" @click="webrtc.sendCameraControl('torch_off')">{{ $t('deviceClient.cameraTorchOff') }}</button>
+          </div>
+        </div>
+
         <!-- 3. PTZ 数字变焦 -->
         <div class="cam-section">
           <div class="cam-section-header">
@@ -864,6 +893,8 @@
       v-if="showSettingsModal" 
       :settings="localSettings" 
       :is-connected="true"
+      :ws-codec="isWebSocketMode"
+      :available-video-codecs="currentDevice?.info?.video_codecs || ['h264']"
       :camera-support="cameraSupport"
       :is-custom="hasCustomSettings(currentId)"
       :locked-sections="policyLocked"
@@ -950,6 +981,7 @@
 </template>
 
 <script setup>
+import CameraZoomSlider from '../components/CameraZoomSlider.vue'
 import { ref, shallowRef, computed, onBeforeUnmount, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { debugLog, debugWarn } from '@/utils/debug'
@@ -960,6 +992,7 @@ import { useKeymapStore } from '@/stores/keymap'
 import { KeymapEngine } from '@/utils/keymapEngine'
 import { getRenderedVideoRect } from '@/utils/renderedVideo'
 import { TouchSlots } from '@/utils/touchSlots'
+import { availableRtcVideoCodecs } from '@/utils/videoCodecs'
 import { getDeviceSettings, saveDeviceSettings, hasCustomSettings, deleteDeviceSettings, applyPolicyToSettings, policyLockedSections, getCameraPreferences, saveCameraPreferences } from '@/utils/settings'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupControlStore } from '@/stores/groupControl'
@@ -1255,6 +1288,9 @@ const policyLocked = computed(() => policyLockedSections(authStore.userPolicy))
 const forbidTerminal = computed(() => authStore.forbidTerminal)
 
 const currentSessionMode = deviceStore.getDeviceMode(currentId.value)
+const windowMode = currentSessionMode === 'secondary-display'
+const showWindowApps = ref(windowMode)
+const windowSearch = ref('')
 const initialSettings = getDeviceSettings(currentId.value)
 
 if (currentSessionMode === 'camera') {
@@ -1287,6 +1323,7 @@ if (!authStore.userPolicy && authStore.token) {
 
 const scrcpyOptions = computed(() => {
   return {
+    ...(windowMode ? { appWindow: { width: 640, height: 960, secondary_display: true, icons: true } } : {}),
     max_fps: localSettings.value.fps,
     max_size: localSettings.value.size,
     bitrate: localSettings.value.bitrate * 1000000,
@@ -1301,6 +1338,8 @@ const scrcpyOptions = computed(() => {
     debug: localSettings.value.debug,
     snapshot_interval: localSettings.value.snapshotInterval,
     power_off: localSettings.value.powerOff,
+    video_codec: availableRtcVideoCodecs(currentDevice.value?.info?.video_codecs || ['h264']).includes(localSettings.value.videoCodec)
+      ? localSettings.value.videoCodec : 'h264',
     video_codec_options: localSettings.value.videoCodecOptions,
     camera: localSettings.value.camera,
     stay_awake: localSettings.value.stayAwake,
@@ -1318,6 +1357,10 @@ const scrcpyOptions = computed(() => {
 })
 
 // --- 📷 摄像头监控专属状态与控制 ---
+function sendDeviceKey(code) {
+  webrtc.sendInjectKeycode(0, code)
+  webrtc.sendInjectKeycode(1, code)
+}
 const isCameraMode = computed(() => localSettings.value?.videoSource === 'camera')
 
 const currentDevice = computed(() => {
@@ -1325,7 +1368,7 @@ const currentDevice = computed(() => {
 })
 
 const availableLenses = computed(() => {
-  const detected = currentDevice.value?.info?.cameras
+  const detected = webrtc.cameraLenses?.value?.length ? webrtc.cameraLenses.value : currentDevice.value?.info?.cameras
   if (Array.isArray(detected) && detected.length > 0) {
     return detected.map(cam => {
       let icon = '📷'
@@ -1333,7 +1376,7 @@ const availableLenses = computed(() => {
       const zoom = cam.zoom || (cam.type === 'ultra_wide' ? 0.5 : (cam.type === 'telephoto' ? 5.0 : 1.0))
       if (cam.type === 'ultra_wide' || (cam.focal_length && cam.focal_length < 2.8) || zoom < 0.9) {
         icon = '🌐'
-        shortName = zoom <= 0.6 ? `${zoom.toFixed(1)}x 广角` : '超广角'
+        shortName = `${Number(zoom.toPrecision(2))}x 广角`
       } else if (cam.type === 'telephoto' || (cam.focal_length && cam.focal_length >= 7.0) || zoom >= 2.5) {
         icon = '🔭'
         shortName = `${zoom.toFixed(1)}x 长焦`
@@ -1348,13 +1391,14 @@ const availableLenses = computed(() => {
         shortName = '1.0x 主摄'
       }
       return {
-        key: `${cam.facing}_${cam.type || cam.id}_${zoom}`,
+        key: `${cam.facing}_${cam.id}_${zoom}`,
         id: cam.id || '0',
         facing: cam.facing || 'back',
         zoom,
         name: cam.name || `${cam.facing} camera`,
         shortName,
-        icon
+        icon,
+        torch: cam.torch === true
       }
     })
   }
@@ -1374,7 +1418,7 @@ function isLensActive(lens) {
   if (lens.facing === 'back') {
     const currentZoom = localSettings.value.cameraZoomRatio || 1.0
     const targetZoom = lens.zoom || 1.0
-    return Math.abs(currentZoom - targetZoom) < 0.15
+    return (!localSettings.value.cameraId || localSettings.value.cameraId === lens.id) && Math.abs(currentZoom - targetZoom) < 0.001
   }
   return !localSettings.value.cameraId || localSettings.value.cameraId === lens.id
 }
@@ -1687,7 +1731,7 @@ function saveSettings(newSettings) {
     if (currentWebRTC.value && currentWebRTC.value.targetBitrate) {
       currentWebRTC.value.targetBitrate.value = bitrate
     }
-    deviceStore.sendPreviewControl('start_preview', currentId.value, fps, maxSize, bitrate, stayAwake)
+    currentWebRTC.value?.requestPreview?.(fps, maxSize, bitrate, stayAwake, localSettings.value.videoCodec)
     return
   }
   
@@ -1726,7 +1770,7 @@ function resetSettings() {
     const maxSize = localSettings.value.size || 1080
     const bitrate = localSettings.value.bitrate || 4
     const stayAwake = localSettings.value.stayAwake !== false
-    deviceStore.sendPreviewControl('start_preview', currentId.value, fps, maxSize, bitrate, stayAwake)
+    currentWebRTC.value?.requestPreview?.(fps, maxSize, bitrate, stayAwake, localSettings.value.videoCodec)
     return
   }
 
@@ -1835,7 +1879,7 @@ let isSavingSettingsSelf = false
 function createStreamInstance(deviceId, options) {
   const mode = deviceStore.getDeviceMode(deviceId)
   if (mode === 'websocket') {
-    return useWebSocketStream(deviceId, options)
+    return useWebSocketStream(deviceId, { ...options, video_codec: localSettings.value.videoCodec })
   }
   return useWebRTC(deviceId, options)
 }
@@ -1864,6 +1908,37 @@ const isWebSocketMode = computed(() => {
 })
 const isWebCodecs = computed(() => Boolean(currentWebRTC.value?.isWebCodecsActive?.value))
 const isCanvasRendering = computed(() => isWebSocketMode.value || isWebCodecs.value)
+const filteredWindowApps = computed(() => {
+  const q = windowSearch.value.trim().toLowerCase()
+  return (webrtc.windowApps?.value || []).filter(a => [a.package, a.name].some(v => v?.toLowerCase().includes(q)))
+})
+function openWindowApp(pkg) {
+  if (webrtc.sendAppWindow({ package: pkg })) {
+    showWindowApps.value = false
+    windowSearch.value = ''
+  }
+}
+watch(() => webrtc.appWindowReady?.value, (ready, _, cleanup) => {
+  if (!windowMode) return
+  showWindowApps.value = true
+  if (!ready || !containerRef.value) return
+  let timer
+  let lastSize = ''
+  const box = containerRef.value
+  const observer = new ResizeObserver(() => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      if (!box.clientWidth || !box.clientHeight) return
+      const scale = Math.min(1, 4096 / Math.max(box.clientWidth, box.clientHeight))
+      const width = Math.max(128, Math.round(box.clientWidth * scale))
+      const height = Math.max(128, Math.round(box.clientHeight * scale))
+      const key = width + 'x' + height
+      if (key !== lastSize && webrtc.sendAppWindow({ width, height })) lastSize = key
+    }, 220)
+  })
+  observer.observe(box)
+  cleanup(() => { clearTimeout(timer); observer.disconnect() })
+})
 const activeMedia = computed(() => isCanvasRendering.value ? canvasElement.value : videoElement.value)
 
 function toggleStreamMode() {
@@ -1953,6 +2028,7 @@ function handleMappedKeyUp(e) {
 }
 
 function onGlobalKeyDown(e) {
+  if (e.target?.closest?.('.window-apps')) return
   if (!props.inputEnabled || !effectiveFocused.value || e.defaultPrevented || isKeymapEditing.value) return
   if ((e.key === 'Escape' || e.key === 'Esc') && isWebFullscreen.value) {
     toggleWebFullscreen()
@@ -2044,6 +2120,7 @@ function wheelDeltaToScroll(delta) {
 }
 
 function handleWheel(e) {
+  if (windowMode && showWindowApps.value) return
   if (!canUseKeymap.value || hasInputOverlay() || isEditableTarget(e.target)) return
 
   const { width, height } = videoNaturalSize.value
@@ -2250,7 +2327,7 @@ function handleSettingsUpdated(event) {
         const maxSize = localSettings.value.size || 1080
         const bitrate = localSettings.value.bitrate || 4
         const stayAwake = localSettings.value.stayAwake !== false
-        deviceStore.sendPreviewControl('start_preview', currentId.value, fps, maxSize, bitrate, stayAwake)
+        currentWebRTC.value?.requestPreview?.(fps, maxSize, bitrate, stayAwake, localSettings.value.videoCodec)
         return
       }
       disconnectStream()
@@ -2490,7 +2567,7 @@ const connMetaText = computed(() => {
 const showOverlay = computed(() => currentWebRTC.value.status.value !== 'connected')
 
 // 是否需要旋转坐标（手机端竖屏握持且视频横屏）
-const needRotateCoords = computed(() => isMobile.value && isVideoLandscape.value && !isScreenLandscape.value)
+const needRotateCoords = computed(() => !windowMode && isMobile.value && isVideoLandscape.value && !isScreenLandscape.value)
 
 // 存储视频实际尺寸用于坐标转换
 const videoNaturalSize = ref({ width: 0, height: 0 })
@@ -2512,6 +2589,7 @@ function checkAndRecommendLayout() {
   if (videoW !== videoNaturalSize.value.width || videoH !== videoNaturalSize.value.height) {
     videoNaturalSize.value = { width: videoW, height: videoH }
   }
+  if (windowMode) return
   emit('recommend-layout', { isLandscape: landscape, ratio: ratio })
 }
 
@@ -2715,6 +2793,12 @@ function takeScreenshot() {
 
 
 function quickKey(cmd) {
+  if (windowMode && cmd === 'input keyevent 3') { showWindowApps.value = true; return }
+  if (windowMode && /^input keyevent [0-9]+$/.test(cmd)) {
+    const code = Number(cmd.split(' ').pop())
+    sendDeviceKey(code)
+    return
+  }
   webrtc.sendCommand(cmd)
 }
 
@@ -2960,6 +3044,12 @@ defineExpose({
 </script>
 
 <style scoped>
+.window-controls { position:absolute; top:4px; left:4px; z-index:12; display:flex; gap:6px; background:var(--bg-secondary,#222); }
+.window-apps { position:absolute; inset:40px 0 0; z-index:11; padding:12px; overflow:auto; background:var(--bg-secondary,#222); }
+.window-apps input { width:100%; margin-bottom:8px; }
+.window-apps div { display:grid; grid-template-columns:repeat(auto-fill,minmax(105px,1fr)); gap:6px; }
+.window-apps button { display:grid; justify-items:center; align-content:center; gap:4px; overflow-wrap:anywhere; min-height:58px; }
+
 .hidden-keyboard-input {
   position: absolute;
   left: 0;

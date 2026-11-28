@@ -90,6 +90,14 @@
               <small class="hint">{{ $t('settings.renderEngineHint') }}</small>
             </div>
 
+            <div v-if="showRtcCodec" class="form-group">
+              <label for="rtc-video-codec">{{ $t('settings.videoCodec') }}</label>
+              <select id="rtc-video-codec" v-model="localSettings.videoCodec" class="select-input">
+                <option v-for="codec in videoCodecs" :key="codec" :value="codec">{{ $t('settings.preferCodec', { codec: codec.toUpperCase().replace(/^H26/, 'H.26') }) }}</option>
+              </select>
+              <small class="hint">{{ $t('settings.videoCodecHint') }}</small>
+            </div>
+
             <div class="form-group">
               <label>{{ $t('settings.videoCodecOptions') }}</label>
               <input type="text" v-model="localSettings.videoCodecOptions" :placeholder="$t('settings.videoCodecOptionsPlaceholder')" />
@@ -299,8 +307,9 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { availableRtcVideoCodecs } from '@/utils/videoCodecs'
 import { setLanguage } from '@/locales'
 
 const { t, locale } = useI18n()
@@ -322,6 +331,9 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  wsCodec: Boolean,
+  showRtcCodec: { type: Boolean, default: true },
+  availableVideoCodecs: { type: Array, default: null },
   cameraSupport: {
     type: Boolean,
     default: true
@@ -342,6 +354,9 @@ const props = defineProps({
 const emit = defineEmits(['close', 'save', 'reset'])
 
 const localSettings = ref({ ...props.settings })
+const videoCodecs = computed(() => props.wsCodec ? ['h264', 'h265'].filter(c => c === 'h264' || !props.availableVideoCodecs || props.availableVideoCodecs.includes(c)) : availableRtcVideoCodecs(props.availableVideoCodecs))
+if (props.showRtcCodec && !videoCodecs.value.includes(localSettings.value.videoCodec)) localSettings.value.videoCodec = 'h264'
+
 const activeTab = ref('video')
 
 function isLocked(section) {

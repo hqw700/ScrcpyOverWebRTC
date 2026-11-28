@@ -182,3 +182,48 @@ test('real installer preserves old config by default, applies explicit presets w
     }
   }
 })
+
+test('standalone direct mode builds without signaling URL and preserves password literally in sh', async () => {
+  const updates = createMagiskConfigUpdates({
+    standalone: true,
+    standaloneListen: '9443',
+    standaloneTls: true,
+    standalonePassword: "p@ss'word$1`cmd`\\end",
+    signalingUrl: '',
+    deviceId: 'direct-phone',
+  })
+  assert.equal(updates.CP_AGENT_STANDALONE, 'true')
+  assert.equal(updates.CP_AGENT_LISTEN, ':9443')
+  assert.equal(updates.CP_AGENT_STANDALONE_TLS, 'true')
+  assert.equal(updates.CP_AGENT_SIGNALING, '')
+  assert.equal(updates.CP_AGENT_STANDALONE_PASSWORD, "p@ss'word$1`cmd`\\end")
+
+  assert.equal(createMagiskConfigUpdates({ standalone: true, standaloneListen: '' }).CP_AGENT_LISTEN, ':8443')
+  assert.equal(createMagiskConfigUpdates({ standalone: true, standaloneListen: '0.0.0.0:8443' }).CP_AGENT_LISTEN, '0.0.0.0:8443')
+  for (const bad of ['0', '65536', 'bad-port', ':abc', '127.0.0.1:8443 extra']) {
+    assert.throws(() => createMagiskConfigUpdates({ standalone: true, standaloneListen: bad }), { code: 'invalidListenPort' })
+  }
+
+  const directory = await mkdtemp(join(tmpdir(), 'magisk-standalone-test-'))
+  try {
+    const { data, filename } = await createConfiguredMagiskPackage(await moduleFixture(), {
+      standalone: true,
+      standaloneListen: ':8443',
+      standaloneTls: true,
+      standalonePassword: updates.CP_AGENT_STANDALONE_PASSWORD,
+      signalingUrl: '',
+      deviceId: 'direct-phone',
+    })
+    assert.equal(filename, 'cloudphone-agent-magisk-v0.4.4-direct-phone.zip')
+    const config = await (await JSZip.loadAsync(data)).file('config.conf').async('string')
+    const file = join(directory, 'config.conf')
+    await writeFile(file, config)
+    const result = spawnSync('/bin/sh', ['-c',
+      '. "$1"; printf "%s\\000%s\\000%s\\000%s" "$CP_AGENT_STANDALONE" "$CP_AGENT_LISTEN" "$CP_AGENT_STANDALONE_TLS" "$CP_AGENT_STANDALONE_PASSWORD"',
+      'test', file], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.stdout.split('\0'), ['true', ':8443', 'true', updates.CP_AGENT_STANDALONE_PASSWORD])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

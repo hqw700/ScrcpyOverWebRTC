@@ -89,6 +89,7 @@
 </template>
 
 <script setup>
+import { cameraWindowSize } from '../../utils/cameraWindowSize'
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useDeviceStore } from '@/stores/devices'
 import FloatingDeviceWindow from './FloatingDeviceWindow.vue'
@@ -135,8 +136,8 @@ const allMinimized = computed(() => {
 // 为新设备分配窗口初始尺寸与就近定位（就在当前点击/操作位置旁边打开，不用贴着侧边）
 function getOrCreateWindowState(id) {
   if (!windowStates[id]) {
-    const defaultW = 430
-    const defaultH = Math.min(680, window.innerHeight - 80)
+    const camera = deviceStore.getDeviceMode(id) === 'camera'
+    const { w: defaultW, h: defaultH } = camera ? cameraWindowSize() : { w: 430, h: Math.min(680, window.innerHeight - 80) }
     const existingStates = Object.values(windowStates)
     const existingCount = existingStates.length
 

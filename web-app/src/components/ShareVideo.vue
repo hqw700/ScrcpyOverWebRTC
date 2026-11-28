@@ -171,6 +171,7 @@
       :is-connected="isConnected"
       :is-global="false"
       :is-custom="hasCustomShareSettings"
+      :available-video-codecs="webrtc?.deviceVideoCodecs.value"
       :camera-support="cameraSupport"
       :locked-sections="lockedSections"
       :show-preview-tab="false"
@@ -295,6 +296,7 @@ function buildOptions() {
     audio_dup: s.audioDup,
     audio_low_latency: s.audioLowLatency,
     power_off: s.powerOff,
+    video_codec: s.videoCodec,
     video_source: s.videoSource,
     camera_facing: s.cameraFacing,
     camera_id: s.cameraId,

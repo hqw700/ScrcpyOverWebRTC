@@ -110,7 +110,8 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { cameraWindowSize } from '../../utils/cameraWindowSize'
 import { useDeviceStore } from '@/stores/devices'
 import DeviceClient from '@/views/DeviceClient.vue'
 
@@ -178,6 +179,15 @@ const windowStyle = computed(() => {
   }
 })
 
+watch(() => deviceStore.getDeviceMode(props.deviceId), mode => {
+  if (mode !== 'camera') return
+  const { w, h } = cameraWindowSize()
+  emit('update-state', props.deviceId, {
+    w, h, x: Math.min(props.windowState.x, window.innerWidth - w - 20),
+    y: Math.min(props.windowState.y, window.innerHeight - h - 20), userResized: false
+  })
+})
+
 function onWindowMouseDown() {
   emit('focus', props.deviceId)
 }
@@ -194,7 +204,7 @@ function toggleMaximize() {
 
 // 子组件视频画面尺寸探测并建议布局 (侧边栏宽度 64px)
 function onRecommendLayout({ isLandscape, ratio }) {
-  if (props.windowState.userResized || isMaximized.value) return
+  if (props.windowState.userResized || isMaximized.value || deviceStore.getDeviceMode(props.deviceId) === 'camera') return
   if (isLandscape) {
     const targetH = Math.min(480, window.innerHeight - 120)
     const videoH = targetH - 38

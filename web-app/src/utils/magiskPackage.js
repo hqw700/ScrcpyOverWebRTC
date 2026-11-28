@@ -44,10 +44,30 @@ function integerValue(value, minimum, maximum, errorCode) {
   return String(number)
 }
 
+function standaloneListenValue(value) {
+  const text = configValue(value)
+  if (!text) return ':8443'
+  if (/\s/.test(text)) throw new MagiskPackageError('invalidListenPort')
+  if (/^\d+$/.test(text)) {
+    return `:${integerValue(text, 1, 65535, 'invalidListenPort')}`
+  }
+  const match = text.match(/^(.*):(\d+)$/)
+  if (!match) throw new MagiskPackageError('invalidListenPort')
+  const host = match[1]
+  const port = integerValue(match[2], 1, 65535, 'invalidListenPort')
+  if (host && !/^(\[[^\]]+\]|[a-zA-Z0-9.-]+)$/.test(host)) {
+    throw new MagiskPackageError('invalidListenPort')
+  }
+  return `${host}:${port}`
+}
+
 export function createMagiskConfigUpdates(options, pageProtocol = 'https:') {
-  return {
+  const standalone = options.standalone === true
+  const rawSignaling = configValue(options.signalingUrl)
+  const updates = {
     ENABLED: options.enabled === false ? 'false' : 'true',
-    CP_AGENT_SIGNALING: signalingUrl(options.signalingUrl, pageProtocol),
+    CP_AGENT_STANDALONE: standalone ? 'true' : 'false',
+    CP_AGENT_SIGNALING: standalone ? (rawSignaling ? signalingUrl(rawSignaling, pageProtocol) : '') : signalingUrl(options.signalingUrl, pageProtocol),
     CP_AGENT_ICE_SERVERS: configValue(options.iceServers),
     CP_AGENT_ID: configValue(options.deviceId),
     CP_AGENT_MAX_FPS: integerValue(options.maxFps, 0, Number.MAX_SAFE_INTEGER, 'invalidMaxFps'),
@@ -55,6 +75,12 @@ export function createMagiskConfigUpdates(options, pageProtocol = 'https:') {
     CP_AGENT_EXTERNAL_ADDR: configValue(options.externalAddr),
     CP_AGENT_WEBRTC_PORT: integerValue(options.webrtcPort, 1, 65535, 'invalidPort'),
   }
+  if (standalone) {
+    updates.CP_AGENT_LISTEN = standaloneListenValue(options.standaloneListen)
+    updates.CP_AGENT_STANDALONE_TLS = options.standaloneTls === false ? 'false' : 'true'
+    updates.CP_AGENT_STANDALONE_PASSWORD = configValue(options.standalonePassword)
+  }
+  return updates
 }
 
 function updateConfig(original, updates) {

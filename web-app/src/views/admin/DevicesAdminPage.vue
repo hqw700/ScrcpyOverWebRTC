@@ -53,7 +53,10 @@
                   <span class="chip-dot"></span>{{ leaseStatusLabel(dev) }}
                 </span>
               </td>
-              <td class="dev-id-cell" :title="dev.id">{{ dev.id }}</td>
+              <td class="dev-id-cell" :title="formatDeviceLabel(dev)">
+                <div class="dev-display-name">{{ dev.displayName || dev.id }}</div>
+                <div v-if="dev.displayName" class="dev-raw-id">{{ dev.id }}</div>
+              </td>
               <td class="model-cell" :title="dev.info?.model">{{ dev.info?.model || '-' }}</td>
               <td>
                 <div class="online-status-wrapper">
@@ -95,7 +98,7 @@
       <div class="modal-overlay" v-if="createTarget" @click.self="createTarget = null">
         <div class="glass-modal">
           <div class="modal-header">
-            <h3>{{ $t('devicesAdmin.createModalTitle', { id: createTarget.id }) }}</h3>
+            <h3>{{ $t('devicesAdmin.createModalTitle', { id: formatDeviceLabel(createTarget) }) }}</h3>
             <button class="close-modal" @click="createTarget = null">✕</button>
           </div>
           <div class="modal-body">
@@ -155,7 +158,7 @@
       <div class="modal-overlay" v-if="extendTarget" @click.self="extendTarget = null">
         <div class="glass-modal">
           <div class="modal-header">
-            <h3>{{ $t('devicesAdmin.extendModalTitle', { id: extendTarget.id }) }}</h3>
+            <h3>{{ $t('devicesAdmin.extendModalTitle', { id: formatDeviceLabel(extendTarget) }) }}</h3>
             <button class="close-modal" @click="extendTarget = null">✕</button>
           </div>
           <div class="modal-body">
@@ -220,6 +223,11 @@ const EXPIRING_THRESHOLD = 7 * 86400 // 7 天内到期
 // 在线 + 服务端记录的离线设备（租约与在线状态无关，离线机器同样可能在租）
 const allDevices = computed(() => [...deviceStore.devices, ...deviceStore.offlineDevices])
 
+function formatDeviceLabel(dev) {
+  if (!dev) return ''
+  return dev.displayName ? `${dev.displayName} (${dev.id})` : dev.id
+}
+
 // 租约状态分类：free 空闲(在线且可分配) / rented 出租中 / expiring 即将到期 / expired 已逾期 / offline 离线(不可分配)
 function leaseStatus(dev) {
   const lease = dev.lease
@@ -266,8 +274,9 @@ const filteredDevices = computed(() => {
     if (statusFilter.value !== 'all' && leaseStatus(dev) !== statusFilter.value) return false
     if (tagFilter.value && !tagStore.getTagIdsForDevice(dev.id).includes(tagFilter.value)) return false
     if (q) {
+      const displayName = (dev.displayName || '').toLowerCase()
       const model = (dev.info?.model || '').toLowerCase()
-      if (!dev.id.toLowerCase().includes(q) && !model.includes(q)) return false
+      if (!dev.id.toLowerCase().includes(q) && !displayName.includes(q) && !model.includes(q)) return false
     }
     return true
   })
@@ -381,7 +390,7 @@ async function submitExtend() {
 async function confirmRevoke(dev) {
   const lease = dev.lease
   if (!lease) return
-  if (!confirm(t('devicesAdmin.confirmRevoke', { username: lease.username, id: dev.id }))) return
+  if (!confirm(t('devicesAdmin.confirmRevoke', { username: lease.username, id: formatDeviceLabel(dev) }))) return
   try {
     const res = await fetch('/api/admin/leases/revoke', {
       method: 'POST',
@@ -608,10 +617,22 @@ onMounted(() => {
 .lease-chip.offline { background: rgba(75, 85, 99, 0.12); color: #6e7681; border: 1px solid rgba(110, 118, 129, 0.25); }
 
 .dev-id-cell {
-  font-family: monospace;
+  max-width: 240px;
+}
+
+.dev-display-name {
   font-weight: 600;
   color: #e6edf3;
-  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-raw-id {
+  font-family: monospace;
+  font-size: 11px;
+  color: #8b949e;
+  margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

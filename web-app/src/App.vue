@@ -56,227 +56,126 @@
     </div>
 
     <!-- 1. 全局侧边导航 (仅PC显示) -->
-    <nav class="side-nav" :class="{ expanded: isNavExpanded }" v-if="!isMobile">
-      <button class="nav-brand" @click="isNavExpanded = !isNavExpanded" :title="isNavExpanded ? $t('nav.collapse') : $t('nav.expand')">
-        <img src="/logo.svg" alt="Cloud Phone Logo" class="nav-brand-img" />
-        <span class="nav-brand-text">{{ $t('nav.brand') }}</span>
-        <span class="nav-brand-collapse-arrow">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="11 17 6 12 11 7"></polyline>
-            <polyline points="18 17 13 12 18 7"></polyline>
-          </svg>
-        </span>
-      </button>
-      <div class="nav-links">
-        <div class="nav-link-row">
-          <router-link to="/" class="nav-item" exact-active-class="active" @click="handleDevicesNavClick">
+    <aside v-if="!isMobile" class="workspace-sidebar">
+      <nav class="side-nav">
+        <button class="nav-brand" :aria-expanded="isNavExpanded" @click="isNavExpanded = !isNavExpanded" :aria-label="isNavExpanded ? $t('nav.collapse') : $t('nav.expand')">
+          <img src="/logo.svg" alt="" class="nav-brand-img" />
+        </button>
+        <div class="nav-links">
+          <div class="nav-link-row">
+            <router-link to="/" class="nav-item" exact-active-class="active" @click="isNavExpanded = true" :aria-label="$t('nav.devices')">
+              <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+                <line x1="12" y1="18" x2="12.01" y2="18"></line>
+              </svg>
+              <span class="nav-item-text">{{ $t('nav.devices') }}</span>
+            </router-link>
+          </div>
+          <router-link to="/monitor" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin" :aria-label="$t('nav.dashboard')">
             <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
-              <line x1="12" y1="18" x2="12.01" y2="18"></line>
+              <line x1="18" y1="20" x2="18" y2="10"></line>
+              <line x1="12" y1="20" x2="12" y2="4"></line>
+              <line x1="6" y1="20" x2="6" y2="14"></line>
             </svg>
-            <span class="nav-item-text">{{ $t('nav.devices') }}</span>
+            <span class="nav-item-text">{{ $t('nav.dashboard') }}</span>
           </router-link>
-          <button 
-            v-if="isNavExpanded" 
-            class="nav-drawer-toggle-sub-btn" 
-            :class="{ active: isDeviceDrawerOpen }"
-            @click.stop.prevent="toggleDeviceDrawer"
-            :title="isDeviceDrawerOpen ? $t('deviceDrawer.collapse') : $t('deviceDrawer.expand')"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <polyline points="9 18 15 12 9 6"></polyline>
+          <router-link to="/files" class="nav-item" exact-active-class="active" :aria-label="$t('nav.files')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
             </svg>
-          </button>
+            <span class="nav-item-text">{{ $t('nav.files') }}</span>
+          </router-link>
+          <router-link to="/deploy" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin" :aria-label="$t('nav.deploy')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="7" y="2" width="10" height="7" rx="1"></rect>
+              <line x1="10" y1="5.5" x2="10" y2="5.51"></line>
+              <line x1="14" y1="5.5" x2="14" y2="5.51"></line>
+              <path d="M6 9h12v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9z"></path>
+              <path d="M12 16v6"></path>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.deploy') }}</span>
+          </router-link>
+          <router-link to="/pve" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin" :aria-label="$t('nav.pve')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+              <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+              <line x1="6" y1="6" x2="6.01" y2="6"></line>
+              <line x1="6" y1="18" x2="6.01" y2="18"></line>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.pve') }}</span>
+          </router-link>
+          <a href="javascript:void(0)" @click="deviceStore.toggleGlobalConsole()" class="nav-item" v-if="authStore.isAdmin" :aria-label="$t('nav.terminal')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 17 10 11 4 5"></polyline>
+              <line x1="12" y1="19" x2="20" y2="19"></line>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.terminal') }}</span>
+          </a>
+          <router-link to="/advanced" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin" :aria-label="$t('nav.peripherals')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+              <rect x="9" y="9" width="6" height="6"></rect>
+              <line x1="9" y1="1" x2="9" y2="4"></line>
+              <line x1="15" y1="1" x2="15" y2="4"></line>
+              <line x1="9" y1="20" x2="9" y2="23"></line>
+              <line x1="15" y1="20" x2="15" y2="23"></line>
+              <line x1="20" y1="9" x2="23" y2="9"></line>
+              <line x1="20" y1="14" x2="23" y2="14"></line>
+              <line x1="1" y1="9" x2="4" y2="9"></line>
+              <line x1="1" y1="14" x2="4" y2="14"></line>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.peripherals') }}</span>
+          </router-link>
+          <router-link to="/admin/users" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin" :aria-label="$t('nav.users')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.users') }}</span>
+          </router-link>
+          <router-link to="/admin/devices" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin" :aria-label="$t('nav.deviceOps')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="11" height="17" rx="2"></rect>
+              <path d="M7 5V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-5"></path>
+              <line x1="8.5" y1="18.5" x2="8.51" y2="18.5"></line>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.deviceOps') }}</span>
+          </router-link>
+          <router-link to="/admin/shares" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin" :aria-label="$t('nav.shares')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.shares') }}</span>
+          </router-link>
+          <router-link to="/admin/audit" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin" :aria-label="$t('nav.audit')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line>
+              <line x1="16" y1="17" x2="8" y2="17"></line>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.audit') }}</span>
+          </router-link>
+          <a href="javascript:void(0)" @click="handleLogout" class="nav-item logout-nav-item" :aria-label="$t('nav.logout')">
+            <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            <span class="nav-item-text">{{ $t('nav.logout') }}</span>
+          </a>
         </div>
-        <router-link to="/monitor" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="20" x2="18" y2="10"></line>
-            <line x1="12" y1="20" x2="12" y2="4"></line>
-            <line x1="6" y1="20" x2="6" y2="14"></line>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.dashboard') }}</span>
-        </router-link>
-        <router-link to="/files" class="nav-item" exact-active-class="active">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.files') }}</span>
-        </router-link>
-        <router-link to="/deploy" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="7" y="2" width="10" height="7" rx="1"></rect>
-            <line x1="10" y1="5.5" x2="10" y2="5.51"></line>
-            <line x1="14" y1="5.5" x2="14" y2="5.51"></line>
-            <path d="M6 9h12v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9z"></path>
-            <path d="M12 16v6"></path>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.deploy') }}</span>
-        </router-link>
-        <router-link to="/pve" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
-            <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
-            <line x1="6" y1="6" x2="6.01" y2="6"></line>
-            <line x1="6" y1="18" x2="6.01" y2="18"></line>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.pve') }}</span>
-        </router-link>
-        <a href="javascript:void(0)" @click="deviceStore.toggleGlobalConsole()" class="nav-item" :title="$t('nav.terminal')" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="4 17 10 11 4 5"></polyline>
-            <line x1="12" y1="19" x2="20" y2="19"></line>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.terminal') }}</span>
-        </a>
-        <router-link to="/advanced" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
-            <rect x="9" y="9" width="6" height="6"></rect>
-            <line x1="9" y1="1" x2="9" y2="4"></line>
-            <line x1="15" y1="1" x2="15" y2="4"></line>
-            <line x1="9" y1="20" x2="9" y2="23"></line>
-            <line x1="15" y1="20" x2="15" y2="23"></line>
-            <line x1="20" y1="9" x2="23" y2="9"></line>
-            <line x1="20" y1="14" x2="23" y2="14"></line>
-            <line x1="1" y1="9" x2="4" y2="9"></line>
-            <line x1="1" y1="14" x2="4" y2="14"></line>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.peripherals') }}</span>
-        </router-link>
-        <router-link to="/admin/users" class="nav-item" exact-active-class="active" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-            <circle cx="9" cy="7" r="4"></circle>
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.users') }}</span>
-        </router-link>
-        <router-link to="/admin/devices" class="nav-item" exact-active-class="active" :title="$t('nav.deviceOps')" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="5" width="11" height="17" rx="2"></rect>
-            <path d="M7 5V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-5"></path>
-            <line x1="8.5" y1="18.5" x2="8.51" y2="18.5"></line>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.deviceOps') }}</span>
-        </router-link>
-        <router-link to="/admin/shares" class="nav-item" exact-active-class="active" :title="$t('nav.shares')" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle>
-            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.shares') }}</span>
-        </router-link>
-        <router-link to="/admin/audit" class="nav-item" exact-active-class="active" :title="$t('nav.audit')" v-if="authStore.isAdmin">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.audit') }}</span>
-        </router-link>
-        <a href="javascript:void(0)" @click="handleLogout" class="nav-item logout-nav-item" :title="$t('nav.logout')">
-          <svg class="nav-item-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-            <polyline points="16 17 21 12 16 7"></polyline>
-            <line x1="21" y1="12" x2="9" y2="12"></line>
-          </svg>
-          <span class="nav-item-text">{{ $t('nav.logout') }}</span>
-        </a>
-      </div>
 
-      <div class="nav-tag-group" v-if="isMainMatrixPage && authStore.isAdmin">
-        <div class="nav-tag-group-title">
-          <span>{{ $t('nav.tags') }}</span>
-          <button class="nav-tag-manage-btn" @click="openTagManager">
-            <span class="manage-plus">+</span>
-            <span class="manage-text">{{ $t('nav.manageTags') }}</span>
-          </button>
+        <!-- 4. 版本号显示 -->
+        <div class="nav-version" :title="systemVersion">
+          {{ systemVersion.split('-')[0] }}
         </div>
-        <div class="nav-tag-list">
-          <button
-            class="nav-tag-item"
-            :class="{ active: tagStore.selectedTagIds.length === 0 && !deviceStore.showOfflineOnly && !deviceStore.showRecentOnly }"
-            @click="selectAllDevices"
-            :title="$t('nav.allDevices')"
-          >
-            <span class="nav-tag-dot all"></span>
-            <span class="nav-tag-name">{{ $t('nav.allDevices') }}</span>
-            <span class="nav-tag-count">{{ deviceStore.devices.length }}</span>
-          </button>
-          <button
-            v-for="tag in tagStore.tags"
-            :key="tag.id"
-            class="nav-tag-item"
-            :class="{ active: tagStore.selectedTagIds.includes(tag.id) }"
-            :title="tag.name"
-            @click="toggleTag(tag.id)"
-          >
-            <span class="nav-tag-dot" :style="{ background: tag.color }"></span>
-            <span class="nav-tag-name">{{ tag.name }}</span>
-            <span class="nav-tag-count">{{ getTagDeviceCount(tag.id) }}</span>
-          </button>
-          <!-- 最近新增筛选（30 分钟内首次注册） -->
-          <button
-            class="nav-tag-item recent-tag-item"
-            :class="{ active: deviceStore.showRecentOnly }"
-            :title="$t('nav.recentDevicesTip')"
-            @click="toggleRecentView"
-          >
-            <span class="nav-tag-dot recent"></span>
-            <span class="nav-tag-name">{{ $t('nav.recentDevices') }}</span>
-            <span class="nav-tag-count">{{ deviceStore.recentDevices.length }}</span>
-          </button>
-          <!-- 离线设备筛选（数据来自服务端离线记录） -->
-          <button
-            class="nav-tag-item offline-tag-item"
-            :class="{ active: deviceStore.showOfflineOnly }"
-            :title="$t('nav.offlineDevicesTip')"
-            @click="toggleOfflineView"
-          >
-            <span class="nav-tag-dot offline"></span>
-            <span class="nav-tag-name">{{ $t('nav.offlineDevices') }}</span>
-            <span class="nav-tag-count">{{ deviceStore.offlineDevices.length }}</span>
-          </button>
-        </div>
-      </div>
-      <!-- 4. 版本号显示 -->
-      <div class="nav-version" :title="systemVersion">
-        {{ isNavExpanded ? $t('nav.version') + ' ' + systemVersion : systemVersion.split('-')[0] }}
-      </div>
-    </nav>
-
-    <!-- 侧边抽屉呼出滑动微手柄 (当抽屉关闭且非移动端时展现) -->
-    <button 
-      v-if="!isMobile && !isDeviceDrawerOpen" 
-      class="drawer-expand-tab"
-      :class="{ 'nav-expanded': isNavExpanded }"
-      @click="toggleDeviceDrawer"
-      :title="$t('deviceDrawer.expand')"
-    >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-        <polyline points="9 18 15 12 9 6"></polyline>
-      </svg>
-    </button>
-
-    <!-- 二级设备列表抽屉面板 (支持悬浮滑出与固定常驻) -->
-    <DeviceDrawer
-      v-if="!isMobile && isDeviceDrawerOpen"
-      :is-pinned="isDeviceDrawerPinned"
-      :nav-expanded="isNavExpanded"
-      @close="closeDeviceDrawer"
-      @toggle-pin="togglePinDeviceDrawer"
-    />
-
-    <!-- 浮动抽屉背景遮罩 (仅在未固定且抽屉打开时存在，点击空白自动收起) -->
-    <transition name="drawer-fade">
-      <div 
-        v-if="!isMobile && isDeviceDrawerOpen && !isDeviceDrawerPinned" 
-        class="drawer-floating-backdrop"
-        @click="closeDeviceDrawer"
-      ></div>
-    </transition>
+      </nav>
+      <DeviceDrawer v-show="isNavExpanded" :can-manage-tags="isMainMatrixPage" />
+    </aside>
 
     <!-- 2. 主内容区域 -->
     <main class="main-content" id="main-layout-content">
@@ -993,6 +892,7 @@
 </template>
 
 <script setup>
+import { cameraWindowSize } from './utils/cameraWindowSize'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -1135,36 +1035,9 @@ const isMobile = ref(window.innerWidth <= 1024)
 const isFloating = ref(false)
 const isResizing = ref(false)
 const userAdjusted = ref(false)
-const isNavExpanded = ref(false)
+const isNavExpanded = ref(localStorage.getItem('cloudphone_drawer_open') !== 'false')
+watch(isNavExpanded, expanded => localStorage.setItem('cloudphone_drawer_open', String(expanded)))
 
-// 二级设备列表抽屉 (DeviceDrawer) 状态管理 (方案一：滑动/固定抽屉面板)
-const savedDrawerOpen = localStorage.getItem('cloudphone_drawer_open')
-// 桌面端首次使用默认展开，让用户一眼发现新特性；若用户显式关闭过则保持记忆
-const isDeviceDrawerOpen = ref(savedDrawerOpen === null ? true : savedDrawerOpen === 'true')
-const isDeviceDrawerPinned = ref(localStorage.getItem('cloudphone_drawer_pinned') === 'true')
-
-function toggleDeviceDrawer() {
-  isDeviceDrawerOpen.value = !isDeviceDrawerOpen.value
-  localStorage.setItem('cloudphone_drawer_open', String(isDeviceDrawerOpen.value))
-}
-
-function closeDeviceDrawer() {
-  isDeviceDrawerOpen.value = false
-  localStorage.setItem('cloudphone_drawer_open', 'false')
-}
-
-function togglePinDeviceDrawer() {
-  isDeviceDrawerPinned.value = !isDeviceDrawerPinned.value
-  localStorage.setItem('cloudphone_drawer_pinned', String(isDeviceDrawerPinned.value))
-}
-
-function handleDevicesNavClick() {
-  // 点击侧边栏“所有机器”导航按钮时：若抽屉未打开，则顺畅展开
-  if (!isDeviceDrawerOpen.value) {
-    isDeviceDrawerOpen.value = true
-    localStorage.setItem('cloudphone_drawer_open', 'true')
-  }
-}
 const showHelpMenu = ref(false)
 const activationKey = ref('')
 const isActivating = ref(false)
@@ -1282,7 +1155,7 @@ const panelStyle = computed(() => {
 
 // 处理子组件建议的布局
 function handleRecommendLayout({ isLandscape, ratio }) {
-  if (isMobile.value || userAdjusted.value) return
+  if (isMobile.value || userAdjusted.value || deviceStore.getDeviceMode(deviceStore.activeDeviceId) === 'camera') return
   
   if (isFloating.value) {
     const targetW = isLandscape ? Math.min(window.innerWidth * 0.7, 900) : 500
@@ -1366,45 +1239,6 @@ const updateMedia = () => {
       deviceStore.setDirectControlMode('single')
     }
   }
-}
-
-function openTagManager() {
-  window.dispatchEvent(new CustomEvent('cloudphone-open-tag-manager'))
-}
-
-function toggleTag(tagId) {
-  tagStore.toggleSelectedTag(tagId)
-  // 选择标签时退出特殊筛选视图
-  deviceStore.showOfflineOnly = false
-  deviceStore.showRecentOnly = false
-}
-
-function selectAllDevices() {
-  tagStore.clearSelectedTags()
-  deviceStore.showOfflineOnly = false
-  deviceStore.showRecentOnly = false
-}
-
-function toggleOfflineView() {
-  deviceStore.showOfflineOnly = !deviceStore.showOfflineOnly
-  if (deviceStore.showOfflineOnly) {
-    // 离线筛选与标签筛选互斥
-    tagStore.clearSelectedTags()
-    deviceStore.showRecentOnly = false
-  }
-}
-
-function toggleRecentView() {
-  deviceStore.showRecentOnly = !deviceStore.showRecentOnly
-  if (deviceStore.showRecentOnly) {
-    // 最近新增筛选与标签筛选互斥
-    tagStore.clearSelectedTags()
-    deviceStore.showOfflineOnly = false
-  }
-}
-
-function getTagDeviceCount(tagId) {
-  return deviceStore.devices.filter(device => tagStore.getTagIdsForDevice(device.id).includes(tagId)).length
 }
 
 const initApp = () => {
@@ -1517,6 +1351,18 @@ watch(() => deviceStore.activeDeviceId, (newId) => {
   }
 })
 
+watch(() => [deviceStore.activeDeviceId, deviceStore.getDeviceMode(deviceStore.activeDeviceId)], ([id, mode], previous) => {
+  if (!id || isMobile.value) return
+  if (mode === 'camera') {
+    floatSize.value = cameraWindowSize()
+    sideWidth.value = floatSize.value.w
+    floatPos.value = { x: window.innerWidth - floatSize.value.w - 20, y: 60 }
+  } else if (previous?.[1] === 'camera') {
+    sideWidth.value = 420
+    floatSize.value = { w: 600, h: 800 }
+  }
+}, { immediate: true })
+
 function closePanel() {
   deviceStore.requestCloseAllDevices()
 }
@@ -1526,23 +1372,25 @@ function closePanel() {
 :root { --nav-width: 64px; --bg-primary: #0d1117; --bg-secondary: #161b22; --border: #30363d; --accent: #58a6ff; }
 body { margin: 0; background: var(--bg-primary); color: #c9d1d9; font-family: -apple-system, sans-serif; overflow: hidden; height: 100vh; height: 100dvh; }
 
-.app-container { display: flex; height: 100vh; height: 100dvh; width: 100vw; position: relative; }
+.app-container { --expanded-nav-width: calc(var(--nav-width) + 264px); display: flex; height: 100vh; height: 100dvh; width: 100vw; position: relative; }
 .is-resizing * { transition: none !important; user-select: none !important; }
 
 .side-nav { 
-  width: var(--nav-width); 
+  width: var(--nav-width);
+  overflow-y: auto;
   background: var(--bg-secondary); 
   border-right: 1px solid var(--border); 
   display: flex; 
   flex-direction: column; 
   align-items: center; 
-  padding: 20px 0; 
+  padding: 20px 0;
   flex-shrink: 0; 
   box-sizing: border-box;
   transition: width 0.22s ease;
 }
 
 .nav-version {
+  flex-shrink: 0;
   margin-top: auto;
   font-size: 11px;
   color: #8b949e;
@@ -1562,106 +1410,17 @@ body { margin: 0; background: var(--bg-primary); color: #c9d1d9; font-family: -a
   opacity: 0.9;
 }
 
-.side-nav.expanded {
-  width: 180px;
-  align-items: stretch;
-  padding-left: 12px;
-  padding-right: 12px;
-}
-
-.nav-brand { 
+.workspace-sidebar { display: flex; min-height: 0; flex-shrink: 0; }
+.nav-brand {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
   width: 40px;
-  min-height: 40px;
-  margin-bottom: 40px; 
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  color: inherit;
+  border-radius: 10px;
   background: transparent;
-  border-radius: 12px;
-  align-self: center;
-  overflow: hidden;
-  position: relative;
-  transition: background 0.2s;
+  color: inherit;
+  margin-bottom: 16px;
 }
-
-/* 折叠指示小图标样式 */
-.nav-brand-collapse-arrow {
-  display: none;
-  margin-left: auto;
-  align-items: center;
-  justify-content: center;
-  color: #8b949e;
-  opacity: 0.4;
-  transition: opacity 0.2s;
-  cursor: pointer;
-}
-
-.nav-brand-collapse-arrow svg {
-  width: 14px;
-  height: 14px;
-}
-
-.side-nav.expanded .nav-brand-collapse-arrow {
-  display: inline-flex;
-}
-
-.nav-brand:hover .nav-brand-collapse-arrow {
-  opacity: 0.9;
-}
-
-/* 气泡提示 (仅在收缩状态下 Hover 顶部品牌图标时显示) */
-.side-nav:not(.expanded) .nav-brand {
-  overflow: visible;
-}
-
-.side-nav:not(.expanded) .nav-brand::after {
-  content: "展开侧边栏";
-  position: absolute;
-  left: 52px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: #1f2937;
-  color: #e5e7eb;
-  padding: 5px 10px;
-  font-size: 11px;
-  font-weight: 500;
-  border-radius: 6px;
-  border: 1px solid #374151;
-  white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  z-index: 999;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.side-nav:not(.expanded) .nav-brand::before {
-  content: "";
-  position: absolute;
-  left: 46px;
-  top: 50%;
-  transform: translateY(-50%);
-  border: 6px solid transparent;
-  border-right-color: #1f2937;
-  z-index: 999;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.side-nav:not(.expanded) .nav-brand:hover::after,
-.side-nav:not(.expanded) .nav-brand:hover::before {
-  opacity: 1;
-}
-
-.side-nav.expanded .nav-brand {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 0 8px;
-}
-
 .nav-brand:hover {
   background: rgba(255,255,255,0.05);
 }
@@ -1674,67 +1433,28 @@ body { margin: 0; background: var(--bg-primary); color: #c9d1d9; font-family: -a
   filter: drop-shadow(0 2px 6px rgba(22, 113, 255, 0.4));
 }
 
-.nav-brand-icon-svg {
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  color: var(--accent, #58a6ff);
-}
-
-.nav-brand-text,
-.nav-item-text,
-.nav-tag-name,
-.nav-tag-count,
-.manage-text {
-  display: none;
-}
-
-.side-nav.expanded .nav-brand-text,
-.side-nav.expanded .nav-item-text,
-.side-nav.expanded .nav-tag-name,
-.side-nav.expanded .nav-tag-count,
-.side-nav.expanded .manage-text {
-  display: inline-flex;
-}
-
-.nav-brand-text {
-  font-size: 14px;
-  font-weight: 700;
-  color: #e6edf3;
-  white-space: nowrap;
-}
-
 .nav-links { 
   display: flex; 
   flex-direction: column; 
-  align-items: center; 
+  align-items: center;
   width: 100%;
-}
-
-.side-nav.expanded .nav-links {
-  align-items: stretch;
 }
 
 .nav-item { 
   min-height: 40px;
-  padding: 0 10px; 
+  padding: 0 10px;
   border-radius: 12px; 
-  margin-bottom: 20px; 
-  opacity: 0.5; 
+  margin-bottom: 4px;
+  opacity: 0.75;
   text-decoration: none; 
   color: inherit; 
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 7px;
   overflow: hidden;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.side-nav.expanded .nav-item {
-  justify-content: flex-start;
-  margin-bottom: 8px;
 }
 
 .nav-item-icon-svg {
@@ -1743,11 +1463,30 @@ body { margin: 0; background: var(--bg-primary); color: #c9d1d9; font-family: -a
   height: 20px;
 }
 
-.nav-item-text {
-  font-size: 13px;
-  font-weight: 700;
+.side-nav :is(.nav-item, .nav-brand):is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  position: fixed;
+  left: calc(var(--nav-width) + 6px);
+  z-index: 2000;
+  align-self: center;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: inherit;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
+  font-weight: 500;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
+.nav-item-text { display: none; }
+
+.nav-item:focus-visible { opacity: 1; }
+.nav-item:hover { background: rgba(128,144,162,.1); opacity: 1; }
 .nav-item.active { opacity: 1; color: var(--accent); background: rgba(88,166,255,0.1); }
 .nav-item.logout-nav-item:hover { opacity: 1; color: #f85149; background: rgba(248,81,73,0.1); }
 
@@ -1760,117 +1499,7 @@ body { margin: 0; background: var(--bg-primary); color: #c9d1d9; font-family: -a
   width: 100%;
 }
 
-.side-nav.expanded .nav-link-row {
-  justify-content: stretch;
-}
 
-.side-nav.expanded .nav-link-row .nav-item {
-  flex: 1;
-  padding-right: 28px;
-}
-
-.nav-drawer-toggle-sub-btn {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: transparent;
-  border: none;
-  color: #8b949e;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 0;
-  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
-  opacity: 0.6;
-}
-
-.nav-drawer-toggle-sub-btn:hover {
-  color: #f0f6fc;
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.nav-drawer-toggle-sub-btn.active {
-  color: var(--accent, #58a6ff);
-  opacity: 1;
-  transform: translateY(-50%) rotate(90deg);
-}
-
-.nav-drawer-toggle-sub-btn svg {
-  width: 12px;
-  height: 12px;
-}
-
-/* 抽屉呼出滑动微手柄 */
-.drawer-expand-tab {
-  position: fixed;
-  left: var(--nav-width, 64px);
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 52px;
-  background: rgba(22, 27, 34, 0.95);
-  border: 1px solid var(--border, #30363d);
-  border-left: none;
-  border-radius: 0 8px 8px 0;
-  color: #8b949e;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  z-index: 1000;
-  padding: 0;
-  box-shadow: 4px 0 12px rgba(0, 0, 0, 0.35);
-  transition: left 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-              width 0.15s ease,
-              background 0.15s ease,
-              color 0.15s ease;
-}
-
-.drawer-expand-tab.nav-expanded {
-  left: 180px;
-}
-
-.drawer-expand-tab:hover {
-  width: 20px;
-  background: rgba(30, 38, 48, 0.98);
-  color: var(--accent, #58a6ff);
-  box-shadow: 6px 0 16px rgba(0, 0, 0, 0.5);
-}
-
-.drawer-expand-tab svg {
-  width: 12px;
-  height: 12px;
-}
-
-/* 悬浮抽屉背景遮罩 (点击空白自动收起) */
-.drawer-floating-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1040;
-  background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
-  cursor: pointer;
-}
-
-.drawer-fade-enter-active,
-.drawer-fade-leave-active {
-  transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.drawer-fade-enter-from,
-.drawer-fade-leave-to {
-  opacity: 0;
-}
 
 .top-bar-right {
   display: flex;
@@ -2157,165 +1786,6 @@ body { margin: 0; background: var(--bg-primary); color: #c9d1d9; font-family: -a
   background: rgba(88, 166, 255, 0.12);
   color: #58a6ff;
   border: 1px solid rgba(88, 166, 255, 0.25);
-}
-
-.nav-tag-group {
-  width: 100%;
-  min-height: 0;
-  margin-top: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.side-nav.expanded .nav-tag-group {
-  align-items: stretch;
-}
-
-.nav-tag-group-title {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  color: #8b949e;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.side-nav.expanded .nav-tag-group-title {
-  flex-direction: row;
-  justify-content: space-between;
-}
-
-.nav-tag-manage-btn {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #c9d1d9;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 18px;
-  line-height: 1;
-  gap: 6px;
-}
-
-.side-nav.expanded .nav-tag-manage-btn {
-  width: auto;
-  height: 26px;
-  padding: 0 8px;
-  font-size: 12px;
-}
-
-.manage-plus {
-  font-size: 18px;
-  line-height: 1;
-}
-
-.nav-tag-manage-btn:hover {
-  color: #fff;
-  background: rgba(88,166,255,0.12);
-  border-color: rgba(88,166,255,0.4);
-}
-
-.nav-tag-list {
-  width: 100%;
-  min-height: 0;
-  margin-top: 12px;
-  padding: 0 0 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  overflow-y: auto;
-}
-
-.side-nav.expanded .nav-tag-list {
-  align-items: stretch;
-}
-
-.nav-tag-list::-webkit-scrollbar {
-  width: 0;
-}
-
-.nav-tag-item {
-  width: 36px;
-  height: 36px;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  opacity: 0.75;
-  color: #c9d1d9;
-  overflow: hidden;
-}
-
-.side-nav.expanded .nav-tag-item {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 0 8px;
-}
-
-.nav-tag-item:hover,
-.nav-tag-item.active {
-  opacity: 1;
-  background: rgba(88,166,255,0.1);
-  border-color: rgba(88,166,255,0.25);
-}
-
-.nav-tag-dot {
-  flex: 0 0 auto;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px rgba(255,255,255,0.06);
-}
-
-.nav-tag-dot.all {
-  background: var(--accent);
-}
-
-.nav-tag-dot.offline {
-  background: #8b949e;
-}
-
-.nav-tag-dot.recent {
-  background: #4ade80;
-}
-
-.offline-tag-item {
-  margin-top: 4px;
-  border-top: 1px dashed var(--border);
-  border-radius: 0 0 6px 6px;
-}
-
-.nav-tag-name {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.nav-tag-count {
-  min-width: 22px;
-  justify-content: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: #8b949e;
-  background: rgba(255,255,255,0.08);
-  font-size: 11px;
 }
 
 .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -3278,7 +2748,7 @@ body { margin: 0; background: var(--bg-primary); color: #c9d1d9; font-family: -a
 }
 
 .global-console-container.nav-expanded {
-  left: 180px;
+  left: var(--expanded-nav-width);
 }
 
 /* 移动端终端半屏弹出抽屉适配 (z-index: 1500 稳居遮罩层 1400 与底栏 1000 之上) */

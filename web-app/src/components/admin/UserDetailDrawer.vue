@@ -85,7 +85,7 @@
               <div class="active-dev-list">
                 <div v-for="devId in user.active_devices" :key="devId" class="active-dev-tag">
                   <span class="pulse-icon"></span>
-                  <span class="dev-tag-text">{{ devId }}</span>
+                  <span class="dev-tag-text" :title="formatDeviceLabel(devId)">{{ getDeviceName(devId) || devId }}</span>
                   <button class="kick-btn" @click="confirmKick(devId)" :title="$t('users.drawer.kickDevice')">✕</button>
                 </div>
               </div>
@@ -108,7 +108,7 @@
                   <select v-model="createLeaseForm.deviceId" class="drawer-select" :disabled="idleDevicesLoading">
                     <option value="" disabled>{{ idleDevicesLoading ? $t('users.drawer.loadingDevices') : (idleDevices.length ? $t('users.drawer.selectDevice') : $t('users.drawer.noIdleDevices')) }}</option>
                     <option v-for="dev in idleDevices" :key="dev.id" :value="dev.id">
-                      {{ dev.id }}{{ dev.model ? `（${dev.model}）` : '' }}
+                      {{ dev.displayName ? `${dev.displayName} (${dev.id})` : dev.id }}{{ dev.model ? `（${dev.model}）` : '' }}
                     </option>
                   </select>
                 </div>
@@ -163,10 +163,18 @@
                 <div v-for="lease in leases" :key="lease.lease_id" class="lease-item" :class="{ inactive: !lease.active }">
                   <div class="lease-main">
                     <div class="lease-device-row">
-                      <span class="lease-device">{{ lease.device_id }}</span>
-                      <span class="lease-status-chip" :class="lease.revoked ? 'revoked' : (lease.active ? 'active' : 'expired')">
-                        {{ lease.revoked ? $t('users.drawer.revoked') : (lease.active ? $t('users.drawer.active') : $t('users.drawer.expired')) }}
-                      </span>
+                      <div class="lease-device-wrap" :title="formatDeviceLabel(lease.device_id, lease.display_name)">
+                        <span class="lease-device">{{ getDeviceName(lease.device_id, lease.display_name) || lease.device_id }}</span>
+                        <span v-if="getDeviceName(lease.device_id, lease.display_name)" class="lease-device-id">{{ lease.device_id }}</span>
+                      </div>
+                      <div class="lease-badges">
+                        <span v-if="lease.device_missing" class="lease-missing-chip" :title="$t('users.drawer.deviceMissingTip')">
+                          {{ $t('users.drawer.deviceMissing') }}
+                        </span>
+                        <span class="lease-status-chip" :class="lease.revoked ? 'revoked' : (lease.active ? 'active' : 'expired')">
+                          {{ lease.revoked ? $t('users.drawer.revoked') : (lease.active ? $t('users.drawer.active') : $t('users.drawer.expired')) }}
+                        </span>
+                      </div>
                     </div>
                     <div class="lease-remaining" :class="{ warn: lease.active && isLeaseExpiringSoon(lease) }">
                       {{ formatLeaseRemaining(lease.remaining_seconds) }}
@@ -177,8 +185,8 @@
                       <template v-if="lease.revoked && lease.revoked_at"> · {{ $t('users.drawer.revoke') }}: {{ formatTime(lease.revoked_at) }}</template>
                     </div>
                   </div>
-                  <div class="lease-actions" v-if="lease.active">
-                    <template v-if="extendingLeaseId === lease.lease_id">
+                  <div class="lease-actions" v-if="lease.active || lease.device_missing">
+                    <template v-if="lease.active && extendingLeaseId === lease.lease_id">
                       <select v-model="extendChoice" class="extend-select">
                         <option :value="1800">+{{ $t('users.drawer.mins30') }}</option>
                         <option :value="3600">+{{ $t('users.drawer.hour1') }}</option>
@@ -208,8 +216,9 @@
                       <button class="drawer-btn small" @click="cancelExtend">{{ $t('users.drawer.cancel') }}</button>
                     </template>
                     <template v-else>
-                      <button class="drawer-btn small" @click="startExtend(lease)">{{ $t('users.drawer.extend') }}</button>
-                      <button class="drawer-btn small danger" @click="confirmRevoke(lease)" :disabled="leaseOperating">{{ $t('users.drawer.revoke') }}</button>
+                      <button v-if="lease.active && !lease.device_missing" class="drawer-btn small" @click="startExtend(lease)">{{ $t('users.drawer.extend') }}</button>
+                      <button v-if="lease.active" class="drawer-btn small danger" @click="confirmRevoke(lease)" :disabled="leaseOperating">{{ $t('users.drawer.revoke') }}</button>
+                      <button v-if="lease.device_missing" class="drawer-btn small danger" @click="confirmDeleteLease(lease)" :disabled="leaseOperating">{{ $t('users.drawer.deleteLease') }}</button>
                     </template>
                   </div>
                 </div>
@@ -355,6 +364,7 @@
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useDeviceStore } from '@/stores/devices'
 import { authHeaders, readError } from '@/utils/api'
 import { isExpiredAt, formatExpire, formatRemain, formatLeaseRemaining } from '@/utils/format'
 import { getDeviceSettings } from '@/utils/settings'
@@ -368,6 +378,18 @@ const emit = defineEmits(['close', 'edit-note', 'rename', 'reset-pwd', 'share', 
 
 const { t } = useI18n()
 const authStore = useAuthStore()
+const deviceStore = useDeviceStore()
+
+function getDeviceName(deviceId, explicitDisplayName = '') {
+  if (explicitDisplayName) return explicitDisplayName
+  const name = deviceStore.getDeviceDisplayName(deviceId)
+  return name && name !== deviceId ? name : ''
+}
+
+function formatDeviceLabel(deviceId, explicitDisplayName = '') {
+  const name = getDeviceName(deviceId, explicitDisplayName)
+  return name ? `${name} (${deviceId})` : deviceId
+}
 
 const tabs = computed(() => [
   { key: 'basic', label: '👤 ' + t('users.drawer.tabs.basic') },
@@ -449,6 +471,7 @@ async function openCreateLease() {
       .filter(d => !d.lease && d.online !== false)
       .map(d => ({
         id: d.device_id || d.id,
+        displayName: d.display_name || '',
         model: d.device_info?.model || d.info?.model || ''
       }))
       .filter(d => !!d.id)
@@ -496,8 +519,9 @@ async function submitCreateLease() {
       throw new Error(msg)
     }
     if (!res.ok) throw new Error(await readError(res, t('devicesAdmin.btnCreateLease')))
+    const selectedDev = idleDevices.value.find(d => d.id === form.deviceId)
     showCreateLease.value = false
-    showToast(t('users.drawer.alreadyRentedHint', { user: props.user.username, remain: '' }) ? `${props.user.username} -> ${form.deviceId}` : '')
+    showToast(t('users.drawer.alreadyRentedHint', { user: props.user.username, remain: '' }) ? `${props.user.username} -> ${formatDeviceLabel(form.deviceId, selectedDev?.displayName)}` : '')
     await fetchLeases()
     emit('updated')
   } catch (err) {
@@ -543,7 +567,7 @@ async function submitExtend(lease) {
 }
 
 async function confirmRevoke(lease) {
-  if (!confirm(t('users.confirmRevokeLease', { username: lease.username, deviceId: lease.device_id }))) return
+  if (!confirm(t('users.confirmRevokeLease', { username: lease.username, deviceId: formatDeviceLabel(lease.device_id, lease.display_name) }))) return
   leaseOperating.value = true
   leaseError.value = ''
   try {
@@ -562,8 +586,28 @@ async function confirmRevoke(lease) {
   }
 }
 
+async function confirmDeleteLease(lease) {
+  if (!confirm(t('users.confirmDeleteLease', { username: lease.username, deviceId: formatDeviceLabel(lease.device_id, lease.display_name) }))) return
+  leaseOperating.value = true
+  leaseError.value = ''
+  try {
+    const res = await fetch('/api/admin/leases/delete', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ lease_id: lease.lease_id })
+    })
+    if (!res.ok) throw new Error(await readError(res, '删除失败'))
+    await fetchLeases()
+    emit('updated')
+  } catch (err) {
+    leaseError.value = err.message
+  } finally {
+    leaseOperating.value = false
+  }
+}
+
 function confirmKick(deviceId) {
-  if (!confirm(t('users.confirmDisconnectDevice', { username: props.user.username, deviceId }))) return
+  if (!confirm(t('users.confirmDisconnectDevice', { username: props.user.username, deviceId: formatDeviceLabel(deviceId) }))) return
   emit('kick', { username: props.user.username, deviceId })
 }
 
@@ -1192,14 +1236,46 @@ watch(() => props.user.username, () => {
   gap: 8px;
 }
 
+.lease-device-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
 .lease-device {
   font-weight: 600;
   color: #e6edf3;
   font-size: 13.5px;
-  font-family: monospace;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.lease-device-id {
+  font-family: monospace;
+  font-size: 11px;
+  color: #8b949e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lease-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lease-missing-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: rgba(248, 81, 73, 0.12);
+  color: #f87171;
+  border: 1px solid rgba(248, 81, 73, 0.3);
+  flex-shrink: 0;
 }
 
 .lease-status-chip {

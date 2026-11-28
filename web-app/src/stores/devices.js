@@ -717,7 +717,7 @@ export const useDeviceStore = defineStore('devices', () => {
     return Boolean(subMap && subMap.size > 0)
   }
 
-  function sendPreviewControl(action, deviceId, fps, maxSize, bitrate, stayAwake) {
+  function sendPreviewControl(action, deviceId, fps, maxSize, bitrate, stayAwake, videoCodec) {
     if (globalWs && globalWs.readyState === WebSocket.OPEN) {
       const payload = {
         message_type: action,
@@ -728,6 +728,10 @@ export const useDeviceStore = defineStore('devices', () => {
       if (maxSize !== undefined && maxSize > 0) payload.max_size = maxSize
       if (bitrate !== undefined && bitrate > 0) {
         payload.bitrate = bitrate >= 10000 ? Math.round(bitrate) : Math.round(bitrate * 1000000)
+      }
+      // Dashboard and control callbacks may share the same signaling socket.
+      if (videoCodec === 'h265' && ![...(previewCallbacks.get(deviceId)?.keys() || [])].some(id => id !== 'stream')) {
+        payload.video_codec = videoCodec
       }
       if (stayAwake !== undefined) payload.stay_awake = stayAwake
       globalWs.send(JSON.stringify(payload))
@@ -773,8 +777,9 @@ export const useDeviceStore = defineStore('devices', () => {
     const view = new DataView(buffer)
     
     // Check Magic: PREV
-    if (view.getUint8(0) !== 0x50 || view.getUint8(1) !== 0x52 ||
-        view.getUint8(2) !== 0x45 || view.getUint8(3) !== 0x56) return
+    const magic = view.getUint32(0)
+    const hevc = magic === 0x48455643
+    if (!hevc && magic !== 0x50524556) return
 
     // Extract DeviceID (32 bytes)
     const idBytes = new Uint8Array(buffer, 4, 32)
@@ -791,11 +796,13 @@ export const useDeviceStore = defineStore('devices', () => {
     // BigEndian read uint64 ptsUs
     const ptsUs = Number(view.getBigUint64(37, false))
     const payloadLen = view.getUint32(45, false)
+    if (payloadLen > buffer.byteLength - 49) return
     const nalu = new Uint8Array(buffer, 49, payloadLen)
 
-    subMap.forEach(cb => {
+    subMap.forEach((cb, id) => {
+      if (hevc && id !== 'stream') return
       try {
-        cb(nalu, isKey, ptsUs)
+        cb(nalu, isKey, ptsUs, hevc)
       } catch (err) {
         console.error(`[Preview] Callback error for ${deviceId}:`, err)
       }
@@ -1048,16 +1055,23 @@ export const useDeviceStore = defineStore('devices', () => {
     }))
   }
 
-  // 删除离线设备档案（仅 admin；服务端拒绝删除在线设备）
-  async function deleteOfflineDevice(deviceId) {
+  // 删除离线设备档案（仅 admin；服务端拒绝删除在线设备；若存在活跃租约默认返回 409，传入 force=true 时联动收回租约）
+  async function deleteOfflineDevice(deviceId, { force = false } = {}) {
     const token = localStorage.getItem('auth_token') || ''
-    const res = await fetch(`/api/devices/${encodeURIComponent(deviceId)}`, {
+    const url = `/api/devices/${encodeURIComponent(deviceId)}${force ? '?force=true' : ''}`
+    const res = await fetch(url, {
       method: 'DELETE',
       headers: { 'Authorization': 'Bearer ' + token }
     })
     if (!res.ok) {
       const text = (await res.text()).trim()
-      throw new Error(text || `删除失败 (${res.status})`)
+      let parsed = null
+      try { parsed = JSON.parse(text) } catch (_) { /* plain text */ }
+      const err = new Error(parsed?.error || text || `删除失败 (${res.status})`)
+      err.status = res.status
+      if (parsed?.code) err.code = parsed.code
+      if (parsed?.existing_lease) err.existingLease = parsed.existing_lease
+      throw err
     }
     removeDevice(deviceId)
   }

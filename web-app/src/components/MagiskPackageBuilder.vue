@@ -3,10 +3,34 @@
     <h3>{{ t('deploy.magiskBuilder.heading') }}</h3>
     <p>{{ t('deploy.magiskBuilder.description') }}</p>
     <div class="builder-fields">
-      <label for="magisk-signaling">{{ t('deploy.form.signalingUrl') }} <span class="required">*</span></label>
-      <input id="magisk-signaling" v-model="signalingUrl" type="text" :disabled="isGenerating"
-             :placeholder="t('deploy.form.signalingPlaceholder')" autocomplete="off" spellcheck="false">
-      <p class="field-hint">{{ t('deploy.magiskBuilder.serverHint') }}</p>
+      <label class="mode-label">{{ t('deploy.magiskBuilder.modeLabel') }}</label>
+      <div class="mode-switch" role="radiogroup" :aria-label="t('deploy.magiskBuilder.modeLabel')">
+        <button type="button" :class="{ active: !standalone }" :disabled="isGenerating" @click="standalone = false">
+          {{ t('deploy.magiskBuilder.modeSignaling') }}
+        </button>
+        <button type="button" :class="{ active: standalone }" :disabled="isGenerating" @click="standalone = true">
+          {{ t('deploy.magiskBuilder.modeStandalone') }}
+        </button>
+      </div>
+      <template v-if="!standalone">
+        <label for="magisk-signaling">{{ t('deploy.form.signalingUrl') }} <span class="required">*</span></label>
+        <input id="magisk-signaling" v-model="signalingUrl" type="text" :disabled="isGenerating"
+               :placeholder="t('deploy.form.signalingPlaceholder')" autocomplete="off" spellcheck="false">
+        <p class="field-hint">{{ t('deploy.magiskBuilder.serverHint') }}</p>
+      </template>
+      <template v-else>
+        <p class="field-hint">{{ t('deploy.magiskBuilder.standaloneHint') }}</p>
+        <label for="magisk-listen">{{ t('deploy.magiskBuilder.standaloneListen') }}</label>
+        <input id="magisk-listen" v-model="standaloneListen" type="text" :disabled="isGenerating"
+               placeholder=":8443" autocomplete="off" spellcheck="false">
+        <label for="magisk-standalone-password">{{ t('deploy.magiskBuilder.standalonePassword') }}</label>
+        <input id="magisk-standalone-password" v-model="standalonePassword" type="password" :disabled="isGenerating"
+               :placeholder="t('deploy.magiskBuilder.standalonePasswordPlaceholder')" autocomplete="new-password">
+        <label class="inline-check-option">
+          <input v-model="standaloneTls" type="checkbox" :disabled="isGenerating">
+          <span>{{ t('deploy.magiskBuilder.standaloneTls') }}</span>
+        </label>
+      </template>
       <label for="magisk-ice">{{ t('deploy.form.iceServers') }}</label>
       <textarea id="magisk-ice" v-model="iceServers" rows="2" :disabled="isGenerating"
                 :placeholder="t('deploy.form.iceServersPlaceholder')" autocomplete="off" spellcheck="false"></textarea>
@@ -42,7 +66,7 @@
       <span>{{ t('deploy.magiskBuilder.applyConfig') }}</span>
     </label>
     <p class="field-hint">{{ t('deploy.magiskBuilder.applyConfigHint') }}</p>
-    <button type="button" class="generate-button" :disabled="isGenerating || !signalingUrl?.trim()" @click="generate">
+    <button type="button" class="generate-button" :disabled="isGenerating || (!standalone && !signalingUrl?.trim())" @click="generate">
       {{ isGenerating ? generationStatus : t('deploy.magiskBuilder.generate') }}
     </button>
     <progress v-if="phase === 'generating'" :value="progress" max="100" :aria-label="generationStatus"></progress>
@@ -76,6 +100,10 @@ const externalAddr = field('externalAddr')
 const webrtcPort = field('webrtcPort')
 const autoStart = ref(true)
 const applyConfig = ref(false)
+const standalone = ref(false)
+const standaloneListen = ref(':8443')
+const standaloneTls = ref(true)
+const standalonePassword = ref('')
 const phase = ref('')
 const progress = ref(0)
 const errorCode = ref('')
@@ -90,7 +118,15 @@ onBeforeUnmount(() => controller?.abort())
 
 async function generate() {
   if (isGenerating.value) return
-  const options = { ...props.options, enabled: autoStart.value, applyConfig: applyConfig.value }
+  const options = {
+    ...props.options,
+    enabled: autoStart.value,
+    applyConfig: applyConfig.value,
+    standalone: standalone.value,
+    standaloneListen: standaloneListen.value,
+    standaloneTls: standaloneTls.value,
+    standalonePassword: standalonePassword.value,
+  }
   const abort = new AbortController()
   controller = abort
   phase.value = 'loading'
@@ -156,9 +192,13 @@ p { margin: 8px 0; font-size: 13px; line-height: 1.65; color: var(--text-seconda
 .builder-fields textarea { resize: vertical; }
 .builder-fields .field-hint { margin: 0 0 4px; font-size: 12px; }
 .required { color: #f87171; }
-.autostart-option, .apply-config-option { display: flex; gap: 8px; align-items: center; margin: 16px 0; font-size: 13px; color: var(--text-primary); }
-.autostart-option input, .apply-config-option input { accent-color: #a855f7; }
+.autostart-option, .apply-config-option, .inline-check-option { display: flex; gap: 8px; align-items: center; margin: 16px 0; font-size: 13px; color: var(--text-primary); }
+.inline-check-option { margin: 8px 0 4px; }
+.autostart-option input, .apply-config-option input, .inline-check-option input { accent-color: #a855f7; width: auto; }
 .apply-config-option { margin-bottom: 4px; }
+.mode-switch { display: flex; gap: 8px; flex-wrap: wrap; }
+.mode-switch button { flex: 1; min-width: 140px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-primary); color: var(--text-secondary); font-size: 13px; cursor: pointer; }
+.mode-switch button.active { border-color: #a855f7; background: rgba(168, 85, 247, .18); color: var(--text-primary); font-weight: 600; }
 .generate-button { padding: 12px 20px; border: 0; border-radius: 8px; background: #9333ea; color: white; font-weight: 600; font-size: 13px; cursor: pointer; max-width: 100%; white-space: normal; }
 .generate-button:hover:not(:disabled) { background: #a855f7; }
 button:disabled { cursor: not-allowed; opacity: .6; }

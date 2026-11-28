@@ -9,6 +9,7 @@
  * 4. 动态统计：支持统计真实视频解码 FPS、传输码率 (kbps/Mbps) 与分辨率自适应更新。
  */
 
+import { hevcConfig, preferredWsCodec } from '@/utils/wsVideoCodec'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useDeviceStore } from '@/stores/devices'
 import { H264Decoder } from 'h264decoder'
@@ -77,9 +78,10 @@ export function useWebSocketStream(deviceId, options = {}) {
   // 解码器实例与缓存
   let videoDecoder = null
   let h264Decoder = null
-  let hasConfigured = false
-  let lastSps = null
-  let lastPps = null
+  let configuredCodec = null
+  let latestKeyFrame = null
+  let receivedDeltaAfterKey = false
+  let previewStartTimer = null
   let hasReceivedKeyFrame = false
 
   // 触控序列号与防抖
@@ -97,15 +99,6 @@ export function useWebSocketStream(deviceId, options = {}) {
   let statsTimer = null
 
   // --- 辅助工具函数 ---
-  function areBuffersEqual(buf1, buf2) {
-    if (!buf1 || !buf2) return false
-    if (buf1.length !== buf2.length) return false
-    for (let i = 0; i < buf1.length; i++) {
-      if (buf1[i] !== buf2[i]) return false
-    }
-    return true
-  }
-
   function parseAnnexB(buffer) {
     const naluList = []
     const len = buffer.length
@@ -147,7 +140,7 @@ export function useWebSocketStream(deviceId, options = {}) {
       if (videoDecoder && videoDecoder.state !== 'closed') return
 
       try {
-        videoDecoder = new VideoDecoder({
+        const decoder = new VideoDecoder({
           output: (frame) => {
             frameCount++
             const canvasEl = canvasGetter ? canvasGetter() : null
@@ -187,20 +180,13 @@ export function useWebSocketStream(deviceId, options = {}) {
             }
           },
           error: (err) => {
-            console.warn(`[useWebSocketStream] WebCodecs hardware decoder error for ${deviceId}, falling back to WASM:`, err)
-            isWebCodecsActive.value = false
-            try {
-              videoDecoder.close()
-            } catch (e) {}
-            videoDecoder = null
-            initDecoder('wasm')
+            if (decoder === videoDecoder) fallBackToWasm(err)
           }
         })
 
         isWebCodecsActive.value = true
-        hasConfigured = false
-        lastSps = null
-        lastPps = null
+        videoDecoder = decoder
+        configuredCodec = null
         return
       } catch (e) {
         console.warn(`[useWebSocketStream] Failed to initialize WebCodecs for ${deviceId}:`, e)
@@ -278,134 +264,94 @@ export function useWebSocketStream(deviceId, options = {}) {
     }
   }
 
-  // 接收 H.264 裸帧进行解码
-  function feedFrame(nalu, isKey, ptsUs) {
-    byteCount += nalu.length
+  function decodeSoftwareFrame(data) {
+    if (!h264Decoder) return
+    try {
+      for (const nal of parseAnnexB(data)) {
+        if (h264Decoder.decode(nal) === H264Decoder.PIC_RDY) {
+          const canvas = canvasGetter?.()
+          if (canvas) renderYUV(canvas, h264Decoder.pic, h264Decoder.width, h264Decoder.height)
+        }
+      }
+    } catch (err) {
+      console.warn(`[useWebSocketStream] WASM decode failed for ${deviceId}:`, err)
+    }
+  }
 
-    // 首帧关键帧保护
-    if (!hasReceivedKeyFrame) {
+  function fallBackToWasm(err) {
+    if (activeHEVC) {
+      hevcFailed = true
+      hasReceivedKeyFrame = false
+      requestPreview()
+      return
+    }
+    console.warn(`[useWebSocketStream] Falling back to WASM for ${deviceId}:`, err)
+    if (videoDecoder && videoDecoder.state !== 'closed') videoDecoder.close()
+    videoDecoder = null
+    initDecoder('wasm')
+    if (latestKeyFrame) decodeSoftwareFrame(latestKeyFrame)
+    latestKeyFrame = null
+    // Subsequent deltas may reference frames only the failed decoder received.
+    hasReceivedKeyFrame = !receivedDeltaAfterKey && hasReceivedKeyFrame
+    if (!hasReceivedKeyFrame && previewStartTimer === null) requestPreview()
+  }
+
+  function feedFrame(nalu, isKey, ptsUs, hevc) {
+    if (hevc && hevcFailed) return
+    if (activeHEVC !== hevc) {
       if (!isKey) return
-      hasReceivedKeyFrame = true
+      activeHEVC = hevc
+      hasReceivedKeyFrame = false
+      latestKeyFrame = null
+      if (videoDecoder && videoDecoder.state !== 'closed') videoDecoder.close()
+      videoDecoder = null
+      initDecoder('webcodecs')
+    }
+    if (hevc && !videoDecoder) { fallBackToWasm(); return }
+    byteCount += nalu.length
+    if (!isKey && !hasReceivedKeyFrame) return
+    if (isKey) hasReceivedKeyFrame = true
+
+    if (!videoDecoder) {
+      decodeSoftwareFrame(nalu)
+      return
     }
 
-    const cleanNalu = new Uint8Array(nalu.length)
-    cleanNalu.set(nalu)
-
-    if (isWebCodecsActive.value) {
-      if (!videoDecoder || videoDecoder.state === 'closed') {
-        initDecoder('webcodecs')
-      }
-      if (!videoDecoder) return
-
-      const naluList = parseAnnexB(cleanNalu)
-      let sps = null
-      let pps = null
-      const slices = []
-
-      for (const n of naluList) {
-        if (n.length === 0) continue
-        const naluType = n[0] & 0x1F
-        if (naluType === 7) {
-          sps = n
-        } else if (naluType === 8) {
-          pps = n
-        } else if (naluType === 5 || naluType === 1) {
-          slices.push(n)
+    try {
+      if (isKey) {
+        receivedDeltaAfterKey = false
+        latestKeyFrame = nalu
+        if (hevc && configuredCodec !== hevcConfig.codec) {
+          videoDecoder.configure(hevcConfig)
+          configuredCodec = hevcConfig.codec
         }
-      }
-
-      // 动态生成 AVCDecoderConfigurationRecord 并配置
-      if (sps && pps && (!areBuffersEqual(sps, lastSps) || !areBuffersEqual(pps, lastPps))) {
-        lastSps = sps
-        lastPps = pps
-
-        const record = new Uint8Array(11 + sps.length + pps.length)
-        record[0] = 1 // configurationVersion
-        record[1] = sps[1] // AVCProfileIndication
-        record[2] = sps[2] // profile_compatibility
-        record[3] = sps[3] // AVCLevelIndication
-        record[4] = 0xff // lengthSizeMinusOne (4 字节长度头)
-        record[5] = 0xe1 // numOfSequenceParameterSets: 1
-
-        record[6] = (sps.length >> 8) & 0xff
-        record[7] = sps.length & 0xff
-        record.set(sps, 8)
-
-        const ppsOffset = 8 + sps.length
-        record[ppsOffset] = 1 // numOfPictureParameterSets: 1
-        record[ppsOffset + 1] = (pps.length >> 8) & 0xff
-        record[ppsOffset + 2] = pps.length & 0xff
-        record.set(pps, ppsOffset + 3)
-
-        const codecStr = `avc1.${[sps[1], sps[2], sps[3]].map(b => b.toString(16).padStart(2, '0')).join('')}`
-        try {
-          videoDecoder.configure({
-            codec: codecStr,
-            description: record,
-            optimizeForLatency: true,
-            hardwareAcceleration: 'prefer-hardware'
-          })
-          hasConfigured = true
-        } catch (err) {
-          console.warn(`[useWebSocketStream] WebCodecs configure failed with ${codecStr}:`, err)
-        }
-      }
-
-      if (!hasConfigured) return
-
-      if (slices.length > 0) {
-        let totalLen = 0
-        for (const slice of slices) {
-          totalLen += 4 + slice.length
-        }
-
-        const avccBuffer = new Uint8Array(totalLen)
-        let offset = 0
-        for (const slice of slices) {
-          const len = slice.length
-          avccBuffer[offset] = (len >> 24) & 0xff
-          avccBuffer[offset + 1] = (len >> 16) & 0xff
-          avccBuffer[offset + 2] = (len >> 8) & 0xff
-          avccBuffer[offset + 3] = len & 0xff
-          avccBuffer.set(slice, offset + 4)
-          offset += 4 + len
-        }
-
-        // 背压保护：解码队列积压严重时丢弃非关键帧，防止延迟不断累加
-        if (videoDecoder.decodeQueueSize > 6 && !isKey) {
-          return
-        }
-
-        const chunk = new EncodedVideoChunk({
-          type: isKey ? 'key' : 'delta',
-          timestamp: ptsUs,
-          data: avccBuffer
-        })
-
-        try {
-          videoDecoder.decode(chunk)
-        } catch (err) {
-          console.warn(`[useWebSocketStream] WebCodecs decode failed:`, err)
-        }
-      }
-    } else {
-      // WASM 模式
-      if (!h264Decoder) {
-        initDecoder('wasm')
-      }
-      if (!h264Decoder) return
-
-      try {
-        const result = h264Decoder.decode(cleanNalu)
-        if (result === H264Decoder.PIC_RDY) {
-          const canvasEl = canvasGetter ? canvasGetter() : null
-          if (canvasEl) {
-            renderYUV(canvasEl, h264Decoder.pic, h264Decoder.width, h264Decoder.height)
+        const sps = !hevc && parseAnnexB(nalu).find(nal => (nal[0] & 31) === 7)
+        if (sps?.length >= 4) {
+          const codec = 'avc1.' + Array.from(sps.subarray(1, 4), b => b.toString(16).padStart(2, '0')).join('')
+          if (codec !== configuredCodec) {
+            videoDecoder.configure({ codec, optimizeForLatency: true })
+            configuredCodec = codec
           }
         }
-      } catch (err) {
-        console.warn(`[useWebSocketStream] WASM decode failed:`, err)
       }
+
+      if (!isKey) receivedDeltaAfterKey = true
+      if (!configuredCodec) return
+      if (!isKey && videoDecoder.decodeQueueSize > 6) {
+        if (hevc) {
+          // Resume only at an independently decodable frame after skipping a reference.
+          hasReceivedKeyFrame = false
+          requestPreview(targetFps, options.max_size, targetBitrateMbps.value, options.stay_awake, 'h265')
+        }
+        return
+      }
+      videoDecoder.decode(new EncodedVideoChunk({
+        type: isKey ? 'key' : 'delta',
+        timestamp: ptsUs,
+        data: nalu
+      }))
+    } catch (err) {
+      fallBackToWasm(err)
     }
   }
 
@@ -663,6 +609,7 @@ export function useWebSocketStream(deviceId, options = {}) {
     const currentFps = realFps.value
     const fLbl = `SRC ${targetFps} | RX ${currentFps} | DEC ${currentFps} | PRES ${currentFps}`
     return {
+      codec: activeHEVC ? 'H265' : 'H264',
       fps: currentFps,
       fpsLabel: fLbl,
       srcFps: targetFps,
@@ -686,11 +633,23 @@ export function useWebSocketStream(deviceId, options = {}) {
   }
 
   let isDisposed = false
+  let activeHEVC = false
+  let hevcFailed = false
+  let requestGeneration = 0
 
   // --- 连接与断连生命周期 ---
+  async function requestPreview(fps = targetFps, size = options.max_size || 1080, bitrate = targetBitrateMbps.value || 4, awake = options.stay_awake !== false, preference = options.video_codec) {
+    const generation = ++requestGeneration
+    const codec = await preferredWsCodec(hevcFailed ? 'h264' : preference)
+    if (isDisposed || generation !== requestGeneration) return
+    deviceStore.sendPreviewControl('start_preview', deviceId, fps, size, bitrate, awake, codec)
+  }
+
   function connect() {
     if (status.value === 'connected' || status.value === 'connecting') return
     isDisposed = false
+    hevcFailed = false
+    activeHEVC = false
     status.value = 'connecting'
     error.value = null
     hasReceivedKeyFrame = false
@@ -698,36 +657,38 @@ export function useWebSocketStream(deviceId, options = {}) {
 
     // 获取期望的高清参数（默认 30fps / 1080p / 4Mbps）
     targetFps = options.max_fps || 30
-    const fps = targetFps
-    const maxSize = options.max_size || 1080
     if (options.bitrate) {
       targetBitrateMbps.value = options.bitrate >= 10000 ? Math.round(options.bitrate / 100000) / 10 : options.bitrate
     } else if (options.preview_bitrate) {
       targetBitrateMbps.value = Math.round(options.preview_bitrate / 100000) / 10
     }
-    const bitrate = targetBitrateMbps.value || 4
-    const stayAwake = options.stay_awake !== false
 
     // 初始化解码器
     initDecoder('webcodecs')
 
     // 注册流回调 (subscriberId 为 'stream')
-    deviceStore.registerPreviewCallback(deviceId, 'stream', (nalu, isKey, ptsUs) => {
-      feedFrame(nalu, isKey, ptsUs)
+    deviceStore.registerPreviewCallback(deviceId, 'stream', (nalu, isKey, ptsUs, hevc = false) => {
+      feedFrame(nalu, isKey, ptsUs, hevc)
     })
 
     // 发送高清 start_preview 信令
-    deviceStore.sendPreviewControl('start_preview', deviceId, fps, maxSize, bitrate, stayAwake)
+    previewStartTimer = setTimeout(() => {
+      previewStartTimer = null
+      requestPreview()
+      if (!isFirstFrameRendered.value) armConnectTimeout()
+    }, 1500)
 
     startStatsLoop()
-    armConnectTimeout()
   }
 
   function disconnect() {
     if (isDisposed) return
     isDisposed = true
+    requestGeneration++
     status.value = 'disconnected'
     stopStatsLoop()
+    clearTimeout(previewStartTimer)
+    previewStartTimer = null
     clearConnectTimeout()
 
     // 注销流回调；只有当无其他订阅者时才向服务端发送 stop_preview
@@ -743,9 +704,8 @@ export function useWebSocketStream(deviceId, options = {}) {
       } catch (e) {}
       videoDecoder = null
     }
-    hasConfigured = false
-    lastSps = null
-    lastPps = null
+    configuredCodec = null
+    latestKeyFrame = null
 
     // 释放 WASM 资源
     if (h264Decoder) {
@@ -815,6 +775,7 @@ export function useWebSocketStream(deviceId, options = {}) {
   return {
     // 状态
     isWebSocketStream: true,
+    requestPreview,
     status,
     error,
     isWebCodecsActive,

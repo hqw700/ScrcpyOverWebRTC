@@ -1259,13 +1259,34 @@ async function handleCleanAllOffline() {
     const list = [...filteredOfflineDevices.value]
     let successCount = 0
     let failedCount = 0
+    const leasedDevices = []
     for (const dev of list) {
       try {
         await deviceStore.deleteOfflineDevice(dev.id)
         successCount++
       } catch (err) {
-        console.warn(`[CleanOffline] Failed to delete ${dev.id}:`, err)
-        failedCount++
+        if (err.status === 409 && err.existingLease) {
+          leasedDevices.push({ dev, lease: err.existingLease })
+        } else {
+          console.warn(`[CleanOffline] Failed to delete ${dev.id}:`, err)
+          failedCount++
+        }
+      }
+    }
+    if (leasedDevices.length > 0) {
+      const forceOk = confirm(t('deviceList.confirmForceCleanLeasedOffline', { count: leasedDevices.length }))
+      if (forceOk) {
+        for (const { dev } of leasedDevices) {
+          try {
+            await deviceStore.deleteOfflineDevice(dev.id, { force: true })
+            successCount++
+          } catch (err) {
+            console.warn(`[CleanOffline] Failed to force delete ${dev.id}:`, err)
+            failedCount++
+          }
+        }
+      } else {
+        failedCount += leasedDevices.length
       }
     }
     batchTextNotice.value = t('deviceList.cleanOfflineDone', { count: successCount })

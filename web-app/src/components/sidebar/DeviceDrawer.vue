@@ -1,14 +1,5 @@
 <template>
-  <aside
-    class="device-drawer"
-    :class="{
-      'is-pinned': isPinned,
-      'is-floating': !isPinned,
-      'nav-expanded': navExpanded
-    }"
-    ref="drawerRef"
-    @click.stop
-  >
+  <section class="device-drawer" :aria-label="$t('deviceDrawer.title')">
     <!-- 轻量级操作提示 Toast -->
     <transition name="drawer-toast-fade">
       <div v-if="toastMsg" class="drawer-toast">
@@ -28,31 +19,6 @@
           <span class="drawer-count-badge" :title="$t('deviceDrawer.tabAll')">{{ totalCount }}</span>
         </div>
 
-        <div class="drawer-header-actions">
-          <!-- 固定/取消固定 -->
-          <button
-            class="drawer-icon-btn pin-btn"
-            :class="{ active: isPinned }"
-            @click="$emit('toggle-pin')"
-            :title="isPinned ? $t('deviceDrawer.unpinTip') : $t('deviceDrawer.pinTip')"
-          >
-            <svg class="pin-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="12" y1="17" x2="12" y2="22"></line>
-              <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V17z"></path>
-            </svg>
-          </button>
-          <!-- 关闭 -->
-          <button
-            class="drawer-icon-btn close-btn"
-            @click="$emit('close')"
-            :title="$t('common.close')"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
       </div>
 
       <!-- 2. 搜索框 -->
@@ -163,44 +129,39 @@
       </div>
     </div>
 
-    <!-- 5. 底部统计条 -->
-    <div class="drawer-footer">
-      <span class="footer-stat">
-        <span class="stat-indicator online"></span>
-        {{ $t('deviceDrawer.onlineCount', { count: onlineCount }) }}
-      </span>
-      <span class="footer-stat" v-if="activeCount > 0">
-        <span class="stat-indicator active"></span>
-        {{ $t('deviceDrawer.activeCount', { count: activeCount }) }}
-      </span>
+    <div v-if="authStore.isAdmin" class="sidebar-tags">
+      <select :value="selectedFilter" :aria-label="$t('nav.tags')" @change="applyFilter($event.target.value)">
+        <option value="">{{ $t('devicesAdmin.allTags') }}</option>
+        <option v-if="tagStore.selectedTagIds.length > 1" value="multiple" disabled>{{ selectedTagNames }}</option>
+        <option v-for="tag in tagStore.tags" :key="tag.id" :value="'tag:' + tag.id">{{ tag.name }}</option>
+        <optgroup :label="$t('nav.devices')">
+          <option value="recent">{{ $t('nav.recentDevices') }}</option>
+          <option value="offline">{{ $t('nav.offlineDevices') }}</option>
+        </optgroup>
+      </select>
+      <button v-if="canManageTags" class="tag-settings" :title="$t('nav.manageTags')" :aria-label="$t('nav.manageTags')" @click="openTagManager">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <path d="M3 4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8" r="1.2"/>
+        </svg>
+      </button>
     </div>
-  </aside>
+  </section>
 </template>
 
 <script setup>
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDeviceStore } from '@/stores/devices'
+import { useTagStore } from '@/stores/tags'
 import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps({
-  isPinned: {
-    type: Boolean,
-    default: false
-  },
-  navExpanded: {
-    type: Boolean,
-    default: false
-  }
-})
-
-defineEmits(['close', 'toggle-pin'])
+defineProps({ canManageTags: Boolean })
 
 const { t } = useI18n()
 const deviceStore = useDeviceStore()
 const authStore = useAuthStore()
 
-const drawerRef = ref(null)
+const tagStore = useTagStore()
 const searchQuery = ref('')
 const currentTab = ref('all') // 'all' | 'online' | 'active' | 'offline'
 
@@ -231,23 +192,30 @@ const allDevices = computed(() => {
   return Array.from(map.values())
 })
 
+const scopedDevices = computed(() => {
+  if (deviceStore.showOfflineOnly) return allDevices.value.filter(dev => dev.status !== 'online')
+  if (deviceStore.showRecentOnly) {
+    const recentIds = new Set(deviceStore.recentDevices.map(dev => dev.id))
+    return allDevices.value.filter(dev => recentIds.has(dev.id))
+  }
+  return allDevices.value.filter(dev => tagStore.selectedTagIds.every(id =>
+    tagStore.getTagIdsForDevice(dev.id).includes(id)))
+})
+
 // 各种状态计数
 const totalCount = computed(() => allDevices.value.length)
-const onlineCount = computed(() => deviceStore.onlineDevices.length)
-const activeCount = computed(() => deviceStore.activeDeviceIds.length)
-const offlineCount = computed(() => deviceStore.offlineDevices.length)
 
 // 过滤 Tabs
 const filterTabs = computed(() => [
-  { key: 'all', label: t('deviceDrawer.tabAll'), count: totalCount.value },
-  { key: 'online', label: t('deviceDrawer.tabOnline'), count: onlineCount.value },
-  { key: 'active', label: t('deviceDrawer.tabActive'), count: activeCount.value },
-  { key: 'offline', label: t('deviceDrawer.tabOffline'), count: offlineCount.value }
+  { key: 'all', label: t('deviceDrawer.tabAll'), count: scopedDevices.value.length },
+  { key: 'online', label: t('deviceDrawer.tabOnline'), count: scopedDevices.value.filter(dev => dev.status === 'online').length },
+  { key: 'active', label: t('deviceDrawer.tabActive'), count: scopedDevices.value.filter(dev => isDeviceActive(dev.id)).length },
+  { key: 'offline', label: t('deviceDrawer.tabOffline'), count: scopedDevices.value.filter(dev => dev.status !== 'online').length }
 ])
 
 // 过滤后的机器列表
 const filteredDevices = computed(() => {
-  let list = allDevices.value
+  let list = scopedDevices.value
 
   // 1. Tab 过滤
   if (currentTab.value === 'online') {
@@ -305,6 +273,26 @@ function isWebSocketMode(deviceId) {
   return deviceStore.getDeviceMode(deviceId) === 'websocket'
 }
 
+function openTagManager() {
+  window.dispatchEvent(new CustomEvent('cloudphone-open-tag-manager'))
+}
+
+const selectedTagNames = computed(() => tagStore.tags.filter(tag => tagStore.selectedTagIds.includes(tag.id))
+  .map(tag => tag.name).join(', '))
+const selectedFilter = computed(() => {
+  if (deviceStore.showOfflineOnly) return 'offline'
+  if (deviceStore.showRecentOnly) return 'recent'
+  if (tagStore.selectedTagIds.length > 1) return 'multiple'
+  return tagStore.selectedTagIds.length ? 'tag:' + tagStore.selectedTagIds[0] : ''
+})
+
+function applyFilter(value) {
+  currentTab.value = 'all'
+  deviceStore.showOfflineOnly = value === 'offline'
+  deviceStore.showRecentOnly = value === 'recent'
+  tagStore.setSelectedTag(value.startsWith('tag:') ? value.slice(4) : '')
+}
+
 // 默认点击设备 Item：WebRTC 直连
 function handleDeviceClick(dev) {
   if (dev.status !== 'online') {
@@ -338,49 +326,38 @@ function quickWebSocket(dev) {
 
 <style scoped>
 .device-drawer {
+  position: relative;
   display: flex;
   flex-direction: column;
-  background: rgba(22, 27, 34, 0.96);
-  border-right: 1px solid var(--border, #30363d);
   box-sizing: border-box;
-  overflow: hidden;
-  user-select: none;
-  transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-              left 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-              box-shadow 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-  position: relative;
+  width: calc(var(--expanded-nav-width) - var(--nav-width));
+  min-height: 0;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
 }
 
-/* 固定常驻态 (Pinned) */
-.device-drawer.is-pinned {
-  position: relative;
-  width: 270px;
-  flex-shrink: 0;
-  height: 100vh;
-  height: 100dvh;
-  z-index: 100;
-  box-shadow: none;
+.sidebar-tags {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
 }
-
-/* 悬浮滑出态 (Floating) */
-.device-drawer.is-floating {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: var(--nav-width, 64px);
-  width: 280px;
-  height: 100vh;
-  height: 100dvh;
-  z-index: 1050;
-  background: rgba(18, 22, 28, 0.95);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 10px 0 36px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+.sidebar-tags select, .tag-settings {
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
-
-.device-drawer.is-floating.nav-expanded {
-  left: 180px;
-}
+.sidebar-tags select { flex: 1; min-width: 0; padding: 0 8px; }
+.tag-settings { display: grid; place-items: center; width: 32px; }
+.tag-settings svg { width: 16px; height: 16px; }
+.tag-settings:hover { color: var(--accent); }
 
 /* 轻量 Toast */
 .drawer-toast {
@@ -412,7 +389,7 @@ function quickWebSocket(dev) {
 
 /* 1. 头部 */
 .drawer-header {
-  padding: 16px 14px 10px;
+  padding: 16px 12px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(22, 27, 34, 0.5);
   display: flex;
@@ -455,47 +432,6 @@ function quickWebSocket(dev) {
   padding: 1px 7px;
   border-radius: 10px;
   border: 1px solid rgba(88, 166, 255, 0.25);
-}
-
-.drawer-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.drawer-icon-btn {
-  background: transparent;
-  border: none;
-  color: #8b949e;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: color 0.15s, background-color 0.15s, transform 0.15s;
-}
-
-.drawer-icon-btn svg {
-  width: 15px;
-  height: 15px;
-}
-
-.drawer-icon-btn:hover {
-  color: #f0f6fc;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.drawer-icon-btn.pin-btn.active {
-  color: var(--accent, #58a6ff);
-  background: rgba(88, 166, 255, 0.15);
-  transform: rotate(45deg);
-}
-
-.drawer-icon-btn.close-btn:hover {
-  color: #f85149;
-  background: rgba(248, 81, 73, 0.12);
 }
 
 /* 2. 搜索框 */
@@ -871,39 +807,6 @@ function quickWebSocket(dev) {
 .empty-text {
   font-size: 12px;
   margin: 0;
-}
-
-/* 5. 底部统计条 */
-.drawer-footer {
-  padding: 9px 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(13, 17, 23, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11px;
-  color: #8b949e;
-  flex-shrink: 0;
-}
-
-.footer-stat {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.stat-indicator {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.stat-indicator.online {
-  background: #2ea043;
-}
-
-.stat-indicator.active {
-  background: #38bdf8;
 }
 
 /* 滚动条极简处理 */

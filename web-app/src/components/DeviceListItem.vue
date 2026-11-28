@@ -158,7 +158,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
         {{ $t('deviceCard.wsMode') }}
       </button>
-      <button class="menu-item" @click.stop="onCameraSettings" v-if="device.status === 'online'">
+      <button v-if="device.status === 'online' && device.info?.secondary_display" class="menu-item" @click.stop="showMenu = false; deviceStore.setDeviceMode(device.id, 'secondary-display'); deviceStore.openDevice(device.id)">
+        {{ $t('deviceCard.secondaryDisplay') }}
+      </button>
+      <button class="menu-item" @click.stop="onCameraSettings" v-if="device.status === 'online' && authStore.isAdmin">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
         {{ $t('deviceCard.cameraMode') }}
       </button>
@@ -375,9 +378,28 @@ function onQuitAgent() {
 
 async function onDeleteRecord() {
   showMenu.value = false
-  if (confirm(t('deviceCard.confirmDeleteRecord', { id: props.device.id }))) {
-    try { await deviceStore.deleteOfflineDevice(props.device.id) } 
-    catch (e) { alert(t('deviceCard.deleteRecordFailed') + (e.message || e)) }
+  const label = props.device.displayName ? `${props.device.displayName} (${props.device.id})` : props.device.id
+  if (!confirm(t('deviceCard.confirmDeleteRecord', { id: label }))) return
+  try {
+    await deviceStore.deleteOfflineDevice(props.device.id)
+  } catch (e) {
+    if (e.status === 409 && e.existingLease) {
+      const lease = e.existingLease
+      const forceOk = confirm(t('deviceCard.confirmForceDeleteWithLease', {
+        id: label,
+        user: lease.username,
+        remain: formatLeaseRemaining(lease.remaining_seconds)
+      }))
+      if (!forceOk) return
+      try {
+        await deviceStore.deleteOfflineDevice(props.device.id, { force: true })
+        return
+      } catch (forceErr) {
+        alert(t('deviceCard.deleteRecordFailed') + (forceErr.message || forceErr))
+        return
+      }
+    }
+    alert(t('deviceCard.deleteRecordFailed') + (e.message || e))
   }
 }
 

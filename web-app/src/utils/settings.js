@@ -17,6 +17,7 @@ export const defaultSettings = {
   connectionPath: 'auto',
   ipPreference: 'auto',
   showStats: false,
+  videoCodec: 'h264',
   videoCodecOptions: '',
   camera: false,
   previewFps: 10,
@@ -55,6 +56,7 @@ function parseSettings(parsed) {
   if (parsed.connectionPath === undefined) parsed.connectionPath = defaultSettings.connectionPath
   if (parsed.ipPreference === undefined) parsed.ipPreference = defaultSettings.ipPreference
   if (parsed.showStats === undefined) parsed.showStats = defaultSettings.showStats
+  if (parsed.videoCodec === undefined) parsed.videoCodec = defaultSettings.videoCodec
   if (parsed.videoCodecOptions === undefined) parsed.videoCodecOptions = defaultSettings.videoCodecOptions
   if (parsed.camera === undefined) parsed.camera = defaultSettings.camera
   if (parsed.previewFps === undefined) parsed.previewFps = defaultSettings.previewFps

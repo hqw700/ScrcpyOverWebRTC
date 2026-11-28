@@ -1,4 +1,5 @@
 import { ref, onUnmounted } from 'vue'
+import { availableRtcVideoCodecs } from '@/utils/videoCodecs'
 import { useDeviceStore } from '@/stores/devices'
 import { debugInfo, debugLog, debugWarn } from '@/utils/debug'
 import { WebCodecsRenderer } from '@/utils/webcodecsRenderer'
@@ -32,6 +33,14 @@ export function useWebRTC(deviceId, options = {}) {
   const error = ref(null)
   const audioMuted = ref(false)
   const cameraSupport = ref(true)
+  const windowApps = ref([])
+  const windowDeviceLocked = ref(false)
+  const appWindowReady = ref(false)
+  const appWindowError = ref('')
+  const cameraControlsReady = ref(false)
+  const cameraLenses = ref([])
+  let supportsCameraControls = false
+  const deviceVideoCodecs = ref(['h264'])
   const agentVersion = ref('unknown')
   const isWebCodecsActive = ref(false)
 
@@ -65,6 +74,7 @@ export function useWebRTC(deviceId, options = {}) {
 
   const localCandidates = []
   const remoteCandidates = []
+  const pendingRemoteIce = []
   let cameraStream = null
   let cameraIntervalId = null
 
@@ -108,6 +118,8 @@ export function useWebRTC(deviceId, options = {}) {
     return def
   }
 
+  let pendingCodecFallback = null
+  let explicitSessionClose = false
   let isDisposed = false
   let projectionOnDemand = false
   let projectionResumeKey = ''
@@ -115,6 +127,9 @@ export function useWebRTC(deviceId, options = {}) {
 
   function connect(shareTokenParam = null, sharePwdParam = '') {
     isDisposed = false
+    pendingCodecFallback = null
+    remoteCandidates.length = 0
+    pendingRemoteIce.length = 0
     status.value = 'connecting'
     error.value = null
 
@@ -211,11 +226,15 @@ export function useWebRTC(deviceId, options = {}) {
           ip_preference: getOption('ipPreference', 'auto')
         }
         if (Object.keys(options).length > 0) {
-          const { serverURL, signalingURL, getToken, deviceStore, ...scrcpyOptions } = options
+          const { serverURL, signalingURL, getToken, deviceStore, appWindow, ...scrcpyOptions } = options
+          if (appWindow) offerPayload.app_window = appWindow
+          if (scrcpyOptions.video_codec && !availableRtcVideoCodecs().includes(scrcpyOptions.video_codec)) scrcpyOptions.video_codec = 'h264'
           offerPayload.scrcpy_options = scrcpyOptions
         }
         projectionResumeKey ||= getProjectionResumeKey(deviceId)
         if (projectionResumeKey) offerPayload.projection_resume_key = projectionResumeKey
+        const preferred = offerPayload.scrcpy_options?.video_codec
+        pendingCodecFallback = preferred && preferred !== 'h264' ? offerPayload : null
         sendForward(offerPayload)
         break
       case 'device_info':
@@ -239,6 +258,8 @@ export function useWebRTC(deviceId, options = {}) {
   }
 
   function handleDeviceInfo(info) {
+    cameraLenses.value = Array.isArray(info?.cameras) ? info.cameras : []
+    deviceVideoCodecs.value = info?.video_codecs || ['h264']
     if (info) {
       projectionOnDemand = info.projection_on_demand === true
       if (info.app_version) {
@@ -280,19 +301,36 @@ function handleDeviceMessage(payload) {
     }
 
     case 'offer':
+      if (options.appWindow && (!Array.isArray(payload.window_apps) || !payload.secondary_display)) {
+        disconnect()
+        error.value = t('deviceClient.secondaryDisplayUnsupported')
+        status.value = 'error'
+        break
+      }
+      windowApps.value = payload.window_apps || []
+      windowDeviceLocked.value = payload.window_device_locked === true
+      pendingCodecFallback = null
       projectionAuthorized = projectionOnDemand
       debugLog('[WebRTC] Received offer, length:', payload.sdp.length)
+      supportsCameraControls = !viewOnly && payload.camera_controls === true
+      cameraControlsReady.value = false
       cameraSupport.value = payload.camera_support !== false
       if (!cameraSupport.value) {
         debugWarn('[WebRTC] Device does not support camera injection (Camera HAL not found)')
       }
-      createPeerConnection()
+      explicitSessionClose = Boolean(payload.video_codec)
+      createPeerConnection(payload.video_codec || 'h264')
       const filteredOfferSdp = filterSDPCandidates(payload.sdp)
       pc.setRemoteDescription(new RTCSessionDescription({
         type: 'offer',
         sdp: filteredOfferSdp
       }))
-        .then(() => pc.createAnswer())
+        .then(() => {
+          for (const candidate of pendingRemoteIce.splice(0)) {
+            pc.addIceCandidate(candidate).catch(e => console.warn('ICE error:', e))
+          }
+          return pc.createAnswer()
+        })
         .then(answer => {
           let sdp = answer.sdp;
           // 检测浏览器是否拒绝了视频媒体行 (m=video 0)
@@ -327,13 +365,16 @@ function handleDeviceMessage(payload) {
       break
 
     case 'ice-candidate':
-      if (pc && payload.candidate) {
+      if (payload.candidate) {
         const candStr = payload.candidate.candidate
         remoteCandidates.push(candStr)
         if (shouldKeepCandidate(candStr)) {
           debugLog('[WebRTC] Received remote ICE candidate (accepted):', candStr)
-          pc.addIceCandidate(new RTCIceCandidate(payload.candidate))
-            .catch(e => console.warn('ICE error:', e))
+          if (pc?.remoteDescription) {
+            pc.addIceCandidate(payload.candidate).catch(e => console.warn('ICE error:', e))
+          } else {
+            pendingRemoteIce.push(payload.candidate)
+          }
         } else {
           debugLog('[WebRTC] Received remote ICE candidate (filtered out):', candStr)
         }
@@ -345,6 +386,14 @@ function handleDeviceMessage(payload) {
       break
 
     case 'scrcpy_error':
+      // A share can receive config before device_info. Retry only an explicit
+      // capability rejection before the Agent has created a peer connection.
+      if (pendingCodecFallback && payload.message === `Device has no ${pendingCodecFallback.scrcpy_options.video_codec} encoder`) {
+        const offer = pendingCodecFallback
+        pendingCodecFallback = null
+        sendForward({ ...offer, scrcpy_options: { ...offer.scrcpy_options, video_codec: 'h264' } })
+        break
+      }
       console.error('[WebRTC] scrcpy-server error:', payload.message)
       // 如果是相机ID不存在引发的异常，自动清除该设备的异常相机本地缓存偏好，防止死锁
       if (payload.message && payload.message.includes('Camera with id')) {
@@ -817,14 +866,13 @@ function handleDeviceMessage(payload) {
     return true
   }
 
-  function createPeerConnection() {
+  function createPeerConnection(codec) {
     if (pc) return
 
     localCandidates.length = 0
-    remoteCandidates.length = 0
 
     const iceTransportPolicy = getOption('connectionPath', 'auto') === 'relay' ? 'relay' : 'all'
-    const renderEnginePref = getOption('renderEngine', 'video')
+    const renderEnginePref = codec === 'h264' ? getOption('renderEngine', 'video') : 'video'
     const enableInsertable = (renderEnginePref === 'webcodecs' && WebCodecsRenderer.isSupported())
     debugLog('[WebRTC] Creating RTCPeerConnection with servers:', iceServers, 'policy:', iceTransportPolicy, 'insertableStreams:', enableInsertable)
     pc = new RTCPeerConnection({
@@ -896,7 +944,7 @@ function handleDeviceMessage(payload) {
 
       // 回退至 HTML5 <video> 传统渲染模式
       isWebCodecsActive.value = false
-      if (projectionOnDemand && evt.receiver && 'jitterBufferTarget' in evt.receiver) {
+      if ((projectionOnDemand || codec !== 'h264') && evt.receiver && 'jitterBufferTarget' in evt.receiver) {
         try {
           // 远程操作优先显示新画面，实际缓冲仍由浏览器按网络状况调整。
           evt.receiver.jitterBufferTarget = 0
@@ -1024,10 +1072,30 @@ function handleDeviceMessage(payload) {
       if (evt.channel.label === 'input-channel') {
         inputChannel = evt.channel
         inputChannel.onopen = () => {
+          if (inputChannel === evt.channel) {
+            cameraControlsReady.value = supportsCameraControls
+            appWindowReady.value = !viewOnly && Boolean(options.appWindow && windowApps.value.length)
+          }
           debugLog('[DataChannel] input-channel OPEN')
         }
         inputChannel.onclose = () => {
+          if (inputChannel === evt.channel) {
+            cameraControlsReady.value = false
+            appWindowReady.value = false
+          }
           debugLog('[DataChannel] input-channel CLOSED')
+        }
+        inputChannel.onmessage = event => {
+          if (!options.appWindow || typeof event.data !== 'string') return
+          try {
+            const reply = JSON.parse(event.data)
+            if (inputChannel !== evt.channel) return
+            if (reply.type === 'window_app_icon' && typeof reply.png === 'string') {
+              const app = windowApps.value.find(item => item.package === reply.package)
+              if (app) app.png = reply.png
+            }
+            if (reply.type === 'app_window_error') appWindowError.value = reply.message
+          } catch {}
         }
         inputChannel.onerror = (e) => console.error('[DataChannel] Error:', e)
       } else if (evt.channel.label === 'clipboard-channel') {
@@ -1220,6 +1288,7 @@ function handleDeviceMessage(payload) {
           const rxFps = dt > 0 ? Math.round(dRx / dt) : 0
           const presFps = dt > 0 ? Math.round(dPres / dt) : 0
           const srcFps = report.framesPerSecond !== undefined ? Math.round(report.framesPerSecond) : rxFps
+          const codecName = stats.get(report.codecId)?.mimeType?.split('/')[1]
           const fLbl = `SRC ${srcFps} | RX ${rxFps} | DEC ${fps} | PRES ${presFps}`
 
           const bitrate = dt > 0 ? ((report.bytesReceived - prevStats.bytesReceived) * 8 / dt / 1000).toFixed(0) : 0
@@ -1235,6 +1304,7 @@ function handleDeviceMessage(payload) {
           window.__streamStats = {
             timestamp: Date.now(),
             mode: 'webrtc',
+            codec: codecName,
             srcFps,
             rxFps,
             decodeFps: Number(fps),
@@ -1263,6 +1333,7 @@ function handleDeviceMessage(payload) {
           return { 
             fps, 
             fpsLabel: fLbl,
+            codec: codecName,
             srcFps, 
             rxFps, 
             decodeFps: Number(fps), 
@@ -1327,8 +1398,8 @@ function handleDeviceMessage(payload) {
     const isDefaultLandscape = DEVICE_W.value > DEVICE_H.value
     const isVideoLandscape = videoW > videoH
     const isRotated = isVideoLandscape !== isDefaultLandscape
-    const targetW = isRotated ? DEVICE_H.value : DEVICE_W.value
-    const targetH = isRotated ? DEVICE_W.value : DEVICE_H.value
+    const targetW = options.appWindow ? videoW : (isRotated ? DEVICE_H.value : DEVICE_W.value)
+    const targetH = options.appWindow ? videoH : (isRotated ? DEVICE_W.value : DEVICE_H.value)
 
     let finalX, finalY
 
@@ -1508,8 +1579,8 @@ function handleDeviceMessage(payload) {
     const isDefaultLandscape = DEVICE_W.value > DEVICE_H.value
     const isVideoLandscape = videoW > videoH
     const isRotated = isVideoLandscape !== isDefaultLandscape
-    const targetW = isRotated ? DEVICE_H.value : DEVICE_W.value
-    const targetH = isRotated ? DEVICE_W.value : DEVICE_H.value
+    const targetW = options.appWindow ? videoW : (isRotated ? DEVICE_H.value : DEVICE_W.value)
+    const targetH = options.appWindow ? videoH : (isRotated ? DEVICE_W.value : DEVICE_H.value)
 
     let finalX, finalY
 
@@ -1937,8 +2008,16 @@ function handleDeviceMessage(payload) {
   }
 
   function disconnect() {
+    appWindowReady.value = false
+    windowApps.value = []
+    windowDeviceLocked.value = false
+    appWindowError.value = ''
+    cameraControlsReady.value = false
+    supportsCameraControls = false
     if (isDisposed) return
     isDisposed = true
+    if (explicitSessionClose && ws?.readyState === WebSocket.OPEN) sendForward({ type: 'close-video-session' })
+    explicitSessionClose = false
     layoutVideoElement?.removeEventListener('resize', onLayoutVideoResize)
     layoutVideoElement = null
     stopCameraStreaming()
@@ -2070,6 +2149,24 @@ function handleDeviceMessage(payload) {
     error,
     audioMuted,
     cameraSupport,
+    windowApps,
+    windowDeviceLocked,
+    appWindowReady,
+    appWindowError,
+    sendAppWindow(command) {
+      if (!appWindowReady.value || inputChannel?.readyState !== 'open') return false
+      appWindowError.value = ''
+      inputChannel.send(JSON.stringify({ type: 'app_window', ...command }))
+      return true
+    },
+    cameraControlsReady,
+    cameraLenses,
+    sendCameraControl(action) {
+      if (!cameraControlsReady.value || inputChannel?.readyState !== 'open') return false
+      inputChannel.send(JSON.stringify({ type: 'camera_control', camera_action: action }))
+      return true
+    },
+    deviceVideoCodecs,
     agentVersion,
     isWebCodecsActive,
     setVideoGetter,

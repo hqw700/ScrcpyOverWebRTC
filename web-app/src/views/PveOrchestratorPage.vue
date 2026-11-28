@@ -1581,6 +1581,7 @@ async function handlePowerAction(inst, action) {
     fetchHosts()
   } catch (err) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
+    await fetchData().catch(() => {})
   } finally {
     actionPending.value[inst.vmid] = false
   }
@@ -1633,6 +1634,7 @@ async function handleSafetyAction(inst, action) {
     await fetchData()
   } catch (err) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
+    await fetchData().catch(() => {})
   } finally {
     actionPending.value[inst.vmid] = false
   }
@@ -1720,6 +1722,7 @@ async function handleReset(inst) {
     alert(t('orchestrator.actionSuccess'))
   } catch (err) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
+    await fetchData().catch(() => {})
   } finally {
     actionPending.value[inst.vmid] = false
   }
@@ -1750,6 +1753,7 @@ async function handleDestroy(inst) {
     fetchHosts()
   } catch (err) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
+    await fetchData().catch(() => {})
   } finally {
     actionPending.value[inst.vmid] = false
   }
@@ -2242,6 +2246,7 @@ async function submitCreateInstance() {
     alert(t('orchestrator.actionSuccess'))
   } catch (err) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
+    await fetchData().catch(() => {})
   } finally {
     creating.value = false
   }
@@ -2288,6 +2293,7 @@ async function submitConvertTemplate() {
     alert(t('orchestrator.actionSuccess'))
   } catch (err) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
+    await fetchData().catch(() => {})
   } finally {
     converting.value = false
   }
@@ -2370,6 +2376,7 @@ async function deployCluster(cl) {
       throw new Error(await readError(res, 'Runtime deployment failed'))
   } catch (err) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
+    await fetchData().catch(() => {})
   } finally {
     deployingClusters.value[cl.id] = false
     await fetchClusters()
@@ -2502,6 +2509,7 @@ async function handleSaveClusterForm() {
     )
   } catch (err) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
+    await fetchData().catch(() => {})
   } finally {
     savingConfig.value = false
   }

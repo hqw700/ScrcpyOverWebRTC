@@ -131,7 +131,12 @@ test('preset installer hooks are opt-in and do not accumulate when reconfiguring
 })
 
 test('real installer preserves old config by default, applies explicit presets with backup, and handles fresh installs', async () => {
-  const actualInstaller = await readFile(new URL('../../../scripts/magisk/customize.sh', import.meta.url), 'utf8')
+  let actualInstaller
+  try {
+    actualInstaller = await readFile(new URL('../../../cloudphone/deploy/magisk/customize.sh', import.meta.url), 'utf8')
+  } catch {
+    actualInstaller = await readFile(new URL('../../../scripts/magisk/customize.sh', import.meta.url), 'utf8')
+  }
   const sourceZip = await JSZip.loadAsync(await moduleFixture())
   sourceZip.file('customize.sh', actualInstaller, { unixPermissions: 0o100755 })
   const base = await sourceZip.generateAsync({ type: 'uint8array', platform: 'UNIX' })

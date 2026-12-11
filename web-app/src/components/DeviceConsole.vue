@@ -2890,6 +2890,20 @@ async function runAgentLoop() {
           required: ['x', 'y']
         }
       }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'get_ui_layout',
+        description: '获取当前云手机屏幕的 UI 控件布局信息（包含屏幕分辨率与控件的文本、描述、resourceId、类名、边界和中心坐标），便于识别页面内容并配合 simulate_touch 精准点击',
+        parameters: {
+          type: 'object',
+          properties: {
+            filter: { type: 'string', description: '可选：按文本、描述、resourceId 或类名关键词过滤节点' },
+            interactive_only: { type: 'boolean', description: '是否仅返回可交互或含文本/描述/ID 的有效节点，默认 true' }
+          }
+        }
+      }
     }
   ]
 
@@ -2908,7 +2922,8 @@ Key requirements:
    c. Verify that UDS channels (Video, Control, Touch) are all connected successfully.
    d. Check if CoreService exited unexpectedly, or if keyframe requests were skipped with reason "no-control-conn" or "no active codec" during initiation.
 4. Be careful with command execution. Prefer safe, standard queries.
-5. Output your responses and summaries exclusively in Chinese (中文).
+5. When you need to inspect the current screen UI elements or click a specific button/menu, call get_ui_layout first to obtain element coordinates, then use simulate_touch with the element's center coordinate.
+6. Output your responses and summaries exclusively in Chinese (中文).
 `
   }
 
@@ -3054,6 +3069,52 @@ async function executeAgentTool(name, args) {
       await new Promise(r => setTimeout(r, 60))
       webrtc.value.sendTouch(1, args.x, args.y, -1, targetCoord)
       return { status: 'success', clicked: targetCoord }
+
+    case 'get_ui_layout': {
+      if (typeof webrtc.value.requestLayoutSnapshot !== 'function') {
+        throw new Error('当前连接不支持获取 UI 布局 (requestLayoutSnapshot 不可用)')
+      }
+      const snap = await webrtc.value.requestLayoutSnapshot(15000)
+      const nodes = Array.isArray(snap?.nodes) ? snap.nodes : []
+      const interactiveOnly = args.interactive_only !== false
+      const kw = (args.filter || '').trim().toLowerCase()
+      const matched = []
+      for (const n of nodes) {
+        if (!Array.isArray(n.bounds) || n.bounds.length !== 4) continue
+        if (n.bounds[2] <= n.bounds[0] || n.bounds[3] <= n.bounds[1]) continue
+        const relevant = n.clickable || n.checkable || n.scrollable || n.focused ||
+          Boolean(n.text && String(n.text).trim()) ||
+          Boolean(n.desc && String(n.desc).trim()) ||
+          Boolean(n.resourceId && String(n.resourceId).trim())
+        if (interactiveOnly && !relevant) continue
+        if (kw) {
+          const hit = [n.text, n.desc, n.resourceId, n.class]
+            .some(v => v && String(v).toLowerCase().includes(kw))
+          if (!hit) continue
+        }
+        matched.push({
+          id: n.id,
+          class: n.class || '',
+          text: n.text || '',
+          desc: n.desc || '',
+          resourceId: n.resourceId || '',
+          bounds: n.bounds,
+          center: [Math.round((n.bounds[0] + n.bounds[2]) / 2), Math.round((n.bounds[1] + n.bounds[3]) / 2)],
+          clickable: Boolean(n.clickable),
+          scrollable: Boolean(n.scrollable),
+          checkable: Boolean(n.checkable),
+          checked: n.checked ?? null,
+        })
+      }
+      const elements = matched.slice(0, 150)
+      return {
+        display: snap?.display || null,
+        total_nodes: nodes.length,
+        matched_nodes: matched.length,
+        returned_nodes: elements.length,
+        elements,
+      }
+    }
 
     default:
       throw new Error(`未知的工具: ${name}`)

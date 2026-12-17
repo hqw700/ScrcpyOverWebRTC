@@ -918,6 +918,8 @@
 </template>
 
 <script setup>
+import { unbindStream } from '@/utils/streamSync'
+import { initSettingsSync } from '@/utils/settings'
 import { cameraWindowSize } from './utils/cameraWindowSize'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1276,24 +1278,7 @@ const initApp = () => {
     deviceStore.initSignaling()
     deviceStore.fetchLicenseStatus()
     
-    // 方案三：异步拉取部署时由后端指定的环境变量默认配置
-    fetch('/api/default_settings')
-      .then(res => res.json())
-      .then(config => {
-        if (config && typeof config === 'object' && Object.keys(config).length > 0) {
-          const stored = localStorage.getItem('cloudphone_settings')
-          let current = {}
-          if (stored) {
-            try {
-              current = JSON.parse(stored)
-            } catch(e) {}
-          }
-          const merged = { ...current, ...config }
-          localStorage.setItem('cloudphone_settings', JSON.stringify(merged))
-          window.dispatchEvent(new CustomEvent('cloudphone-settings-updated', { detail: { deviceId: '' } }))
-        }
-      })
-      .catch(err => console.warn('未配置或无法获取后端默认配置:', err))
+    initSettingsSync(authStore.username)
   }
 }
 
@@ -1326,6 +1311,7 @@ const handleNavigateEvent = (e) => {
 }
 
 onMounted(async () => {
+  await router.isReady()
   await authStore.checkNoAuthStatus()
   initApp()
   fetchVersion()
@@ -1357,6 +1343,7 @@ watch(() => authStore.isLoggedIn, async (newVal) => {
     initApp()
     fetchVersion()
   } else {
+    unbindStream()
     // 登录态失效（Token 过期或退出登录）时：清理信令长连接与轮询，并自动切回登录页
     deviceStore.cleanupSignaling?.()
     if (!isBarePage.value && route.path !== '/login') {

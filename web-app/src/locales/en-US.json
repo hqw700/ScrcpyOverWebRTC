@@ -1,4 +1,6 @@
 {
+  "streamMode": {"sync": "Global and device settings sync with the server", "legacy": "Legacy server. Device overrides stay on this client", "local": "Settings are local to this client", "offline": "Sync unavailable. Showing cached settings", "checking": "Checking server capabilities", "limited": "The device does not advertise all optional features. Some settings may not apply."},
+  "streamSettingsError": "Failed to save stream settings. Refresh and try again.",
   "common": {
     "ok": "OK",
     "cancel": "Cancel",

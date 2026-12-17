@@ -10,6 +10,10 @@
           <button class="close-btn" @click="$emit('close')">×</button>
         </div>
 
+        <small v-if="configurationStatus" role="status" style="padding: 6px 20px">
+          {{ $t('streamMode.' + syncStatus) }}
+          <span v-if="!isGlobal && !agentKeys"> · {{ $t('streamMode.limited') }}</span>
+        </small>
         <!-- 标签页卡片导航 -->
         <div class="modal-tabs">
           <button :class="['tab-btn', { active: activeTab === 'video' }]" @click="activeTab = 'video'">
@@ -307,6 +311,7 @@
 </template>
 
 <script setup>
+import { syncStatus } from '@/utils/streamSync'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { availableRtcVideoCodecs } from '@/utils/videoCodecs'
@@ -315,6 +320,8 @@ import { setLanguage } from '@/locales'
 const { t, locale } = useI18n()
 
 const props = defineProps({
+  configurationStatus: Boolean,
+  agentKeys: Array,
   settings: {
     type: Object,
     required: true
@@ -382,7 +389,7 @@ watch(() => localSettings.value.videoSource, (newSource) => {
 })
 
 function saveAndReconnect() {
-  emit('save', { ...localSettings.value })
+  emit('save', { ...localSettings.value }, props.settings)
   emit('close')
 }
 

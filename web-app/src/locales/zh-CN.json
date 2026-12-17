@@ -1,4 +1,6 @@
 {
+  "streamMode": {"sync": "全局和单机配置与服务器同步", "legacy": "旧版服务，单机配置仅保存在本机", "local": "配置仅保存在本机", "offline": "暂时无法同步，显示缓存配置", "checking": "正在确认服务器能力", "limited": "设备未声明全部可选能力，部分设置可能不生效"},
+  "streamSettingsError": "投屏配置保存失败，请刷新后重试",
   "common": {
     "ok": "确定",
     "cancel": "取消",

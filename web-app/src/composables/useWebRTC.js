@@ -1,3 +1,4 @@
+import { getDeviceSettings } from '@/utils/settings'
 import { ref, onUnmounted } from 'vue'
 import { availableRtcVideoCodecs } from '@/utils/videoCodecs'
 import { useDeviceStore } from '@/stores/devices'
@@ -103,19 +104,7 @@ export function useWebRTC(deviceId, options = {}) {
   let activeLayoutReceiver = null
 
   function getOption(key, def) {
-    try {
-      const devStored = localStorage.getItem(`cloudphone_settings_${deviceId}`)
-      if (devStored) {
-        const val = JSON.parse(devStored)[key]
-        if (val !== undefined) return val
-      }
-      const globalStored = localStorage.getItem('cloudphone_settings')
-      if (globalStored) {
-        const val = JSON.parse(globalStored)[key]
-        if (val !== undefined) return val
-      }
-    } catch (e) {}
-    return def
+    return getDeviceSettings(deviceId)[key] ?? def
   }
 
   let pendingCodecFallback = null

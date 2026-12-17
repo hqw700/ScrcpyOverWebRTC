@@ -1073,10 +1073,15 @@ watch(() => groupControlStore.isGroupControlActive, () => {
   evaluatePreviewState()
 })
 
-// 监听该设备高频预览参数的变化 (实现无缝切换)
+const settingsRevision = ref(0)
+const refreshPreviewSettings = () => settingsRevision.value++
+onMounted(() => window.addEventListener('cloudphone-settings-updated', refreshPreviewSettings))
+onUnmounted(() => window.removeEventListener('cloudphone-settings-updated', refreshPreviewSettings))
 watch(() => {
+  void settingsRevision.value
   const settings = getDeviceSettings(props.device.id)
   return {
+    bitrate: settings.previewBitrate,
     fps: settings.previewFps,
     maxSize: settings.previewSize,
     decoder: settings.previewDecoder,
@@ -1084,7 +1089,7 @@ watch(() => {
   }
 }, (newVal, oldVal) => {
   if (isPreviewActive.value) {
-    if (newVal.fps !== oldVal.fps || newVal.maxSize !== oldVal.maxSize || newVal.decoder !== oldVal.decoder || newVal.stayAwake !== oldVal.stayAwake) {
+    if (newVal.bitrate !== oldVal.bitrate || newVal.fps !== oldVal.fps || newVal.maxSize !== oldVal.maxSize || newVal.decoder !== oldVal.decoder || newVal.stayAwake !== oldVal.stayAwake) {
       console.log(`[PreviewSettings] Restarting preview flow for ${props.device.id} to apply new settings:`, newVal)
       stopPreviewFlow()
       startPreviewFlow()

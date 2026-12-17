@@ -267,6 +267,7 @@
 </template>
 
 <script setup>
+import { getDeviceSettings } from '@/utils/settings'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDeviceStore } from '@/stores/devices'
@@ -330,11 +331,7 @@ async function createShare() {
   }
 
   // 提取当前设备已配置的设置（如 1-4M），注入为访客默认设置
-  let currentSettings = null
-  try {
-    const raw = localStorage.getItem('cloudphone_device_settings_' + currentDeviceId.value) || localStorage.getItem('cloudphone_settings')
-    if (raw) currentSettings = JSON.parse(raw)
-  } catch (e) {}
+  const currentSettings = getDeviceSettings(currentDeviceId.value)
 
   try {
     const res = await fetch('/api/share/create', {

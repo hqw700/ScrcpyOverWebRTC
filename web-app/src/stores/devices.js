@@ -1,3 +1,4 @@
+import { refreshStream } from '@/utils/streamSync'
 import { defineStore } from 'pinia'
 import { ref, computed, shallowRef, markRaw, watch } from 'vue'
 import { i18n } from '@/locales'
@@ -863,6 +864,7 @@ export const useDeviceStore = defineStore('devices', () => {
     globalWs.binaryType = 'arraybuffer'
 
     globalWs.onopen = () => {
+      refreshStream().catch(console.warn)
       debugLog('[Store] Global signaling connected')
       // 启动应用层心跳保活定时器（每 20 秒向服务端发送一次 ping，避免 NAT/反代超时断连）
       if (globalWsHeartbeatTimer) clearInterval(globalWsHeartbeatTimer)
@@ -894,9 +896,8 @@ export const useDeviceStore = defineStore('devices', () => {
           handleSnapshotUpdated(msg.device_id, msg.url, msg.hash)
         } else if (msg.message_type === 'device_screen_state') {
           updateDeviceScreenState(msg.device_id, msg.screen_state)
-        } else if (msg.message_type === 'global_settings_updated') {
-          localStorage.setItem('cloudphone_settings', JSON.stringify(msg.settings))
-          window.dispatchEvent(new CustomEvent('cloudphone-settings-updated', { detail: { deviceId: '' } }))
+        } else if (['global_settings_updated','device_settings_updated','device_settings_reset'].includes(msg.message_type)) {
+          refreshStream().catch(console.warn)
         } else if (msg.message_type === 'device_list_update') {
           updateFromList(msg.devices)
         } else if (msg.message_type === 'tags_update') {

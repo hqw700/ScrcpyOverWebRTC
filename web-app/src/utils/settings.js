@@ -1,31 +1,31 @@
+import { streamDefaults, bindStream, cached, readLocal, scopedKey, refreshStream, pushStream, changes, selectStream, localOnly, announce } from './streamSync.js'
+
+export function initSettingsSync(username) {
+  async function exchange(url, body) {
+    const res = await fetch(url, { cache: 'no-store', ...(body ? {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    } : {}) })
+    if (res.status === 404 && !body) return null
+    if (!res.ok) throw Error(String(res.status))
+    return res.json()
+  }
+  const transport = body => exchange('/api/settings/sync', body)
+  transport.probe = () => exchange('/api/capabilities?client=web&client_version=1.1.0&protocol_version=2&settings_schema_version=1')
+  transport.defaults = body => exchange('/api/default_settings', body)
+  bindStream(location.origin, username, transport)
+  return refreshStream().catch(console.warn)
+}
+
 export const defaultSettings = {
-  fps: 0,
-  size: 0,
-  bitrate: 4,
-  bwe: true,
-  minBitrate: 1,
-  maxBitrate: 4,
-  audio: false,
-  audioGain: 1,
-  audioSource: 'output',
-  audioDup: true,
-  audioLowLatency: false,
+  ...streamDefaults,
   pageAudioMuted: false,
   debug: false,
-  snapshotInterval: 10,
-  powerOff: false,
   connectionPath: 'auto',
   ipPreference: 'auto',
   showStats: false,
-  videoCodec: 'h264',
-  videoCodecOptions: '',
   camera: false,
-  previewFps: 10,
-  previewSize: 360,
   previewDecoder: 'wasm',
-  previewBitrate: 1,
   renderEngine: 'video',
-  stayAwake: false,
   videoSource: 'display',
   cameraFacing: 'back',
   cameraId: '',
@@ -75,60 +75,53 @@ function parseSettings(parsed) {
   return parsed
 }
 
+const deviceKey = id => id ? 'cloudphone_settings_' + id : 'cloudphone_settings'
 export function getDeviceSettings(deviceId) {
-  let globalSettings = { ...defaultSettings }
-  try {
-    const storedGlobal = localStorage.getItem('cloudphone_settings')
-    if (storedGlobal) {
-      globalSettings = { ...globalSettings, ...parseSettings(JSON.parse(storedGlobal)) }
-      globalSettings.videoSource = 'display'
-      localStorage.setItem('cloudphone_settings', JSON.stringify(globalSettings))
-    }
-  } catch(e) {}
-
-  if (!deviceId) return globalSettings
-
-  try {
-    const storedDev = localStorage.getItem(`cloudphone_settings_${deviceId}`)
-    if (storedDev) {
-      const devSettings = { ...globalSettings, ...parseSettings(JSON.parse(storedDev)) }
-      // 默认持久化配置中视频源恒为屏幕 display，避免单机配置残留导致卡片误连摄像头
-      devSettings.videoSource = 'display'
-      return devSettings
-    }
-  } catch(e) {}
-  
-  return globalSettings
+  const local = parseSettings(readLocal(deviceKey('')))
+  const global = { ...defaultSettings, ...local, ...cached()?.global, videoSource: 'display' }
+  if (!deviceId) return global
+  const dev = readLocal(deviceKey(deviceId))
+  const remote = cached()?.devices[deviceId]
+  const settings = { ...global, ...(remote ? localOnly(dev) : dev), ...remote, videoSource: 'display' }
+  if (settings.minBitrate > settings.maxBitrate) {
+    if (remote?.minBitrate != null) settings.maxBitrate = settings.minBitrate
+    else settings.minBitrate = settings.maxBitrate
+  }
+  return settings
 }
 
-export function saveDeviceSettings(deviceId, newSettings) {
-  // 持久化存储时，视频源始终默认为 display（相机镜头/分辨率等参数完整保留），仅由运行时意图动态激活 camera
-  const settingsToStore = { ...newSettings, videoSource: 'display' }
-  if (!deviceId) {
-    localStorage.setItem('cloudphone_settings', JSON.stringify(settingsToStore))
-    fetch('/api/default_settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(settingsToStore)
-    }).catch(err => console.warn('Failed to sync global settings to server:', err))
-  } else {
-    localStorage.setItem(`cloudphone_settings_${deviceId}`, JSON.stringify(settingsToStore))
+export async function saveDeviceSettings(id, next, original = getDeviceSettings(id)) {
+  const global = id ? getDeviceSettings('') : null
+  const patch = changes(original, next, global)
+  const key = deviceKey(id)
+  const previous = readLocal(key)
+  if (id && !cached()?.devices[id] && Object.keys(previous).length) {
+    Object.assign(patch, changes(global, selectStream(previous), global), changes(original, next, global))
   }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('cloudphone-settings-updated', { detail: { deviceId } }))
+  const synced = await pushStream(id, patch)
+  const stored = id ? { ...previous } : { ...next }
+  if (id) for (const [k,v] of Object.entries(next)) {
+    if (v === global[k]) delete stored[k]
+    else if (original[k] !== v) stored[k] = v
   }
+  delete stored.videoSource
+  localStorage.setItem(scopedKey(key), JSON.stringify(synced ? localOnly(stored) : stored))
+  announce(id)
 }
 
-export function hasCustomSettings(deviceId) {
-  if (!deviceId) return false
-  return localStorage.getItem(`cloudphone_settings_${deviceId}`) !== null
+export function hasCustomSettings(id) {
+  if (!id) return false
+  const local = readLocal(deviceKey(id))
+  const remote = cached()?.devices[id]
+  return Object.keys(remote ? {...localOnly(local), ...remote} : local).length > 0
 }
 
-export function deleteDeviceSettings(deviceId) {
-  if (deviceId) {
-    localStorage.removeItem(`cloudphone_settings_${deviceId}`)
-    localStorage.removeItem(`cloudphone_camera_pref_${deviceId}`)
-  }
+export async function deleteDeviceSettings(id) {
+  if (!id) return
+  await pushStream(id, {}, true)
+  localStorage.setItem(scopedKey(deviceKey(id)), '{}')
+  localStorage.setItem(scopedKey('cloudphone_camera_pref_' + id), '{}')
+  announce(id)
 }
 
 // --- 摄像头监控专属偏好记忆（按单机隔离，独立于屏幕连接配置） ---
@@ -147,7 +140,7 @@ export function getCameraPreferences(deviceId) {
   let pref = { ...defaultCameraPreferences }
   if (!deviceId) return pref
   try {
-    const stored = localStorage.getItem(`cloudphone_camera_pref_${deviceId}`)
+    const stored = JSON.stringify(readLocal('cloudphone_camera_pref_' + deviceId))
     if (stored) {
       pref = { ...pref, ...JSON.parse(stored) }
       // 清洗残留的非法/过时物理镜头ID（如 2 或 3），防止 scrcpy 启动时抛出 Camera not found 崩溃
@@ -164,7 +157,7 @@ export function saveCameraPreferences(deviceId, pref) {
   try {
     const current = getCameraPreferences(deviceId)
     const updated = { ...current, ...pref }
-    localStorage.setItem(`cloudphone_camera_pref_${deviceId}`, JSON.stringify(updated))
+    localStorage.setItem(scopedKey("cloudphone_camera_pref_" + deviceId), JSON.stringify(updated))
   } catch (e) {}
 }
 

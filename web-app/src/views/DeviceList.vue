@@ -730,7 +730,7 @@ cpctl restart</pre>
       </main>
     </div>
 
-    <SettingsModal 
+    <SettingsModal configuration-status :agent-keys="deviceStore.devices.find(d => d.id === selectedDeviceId)?.info?.settings_keys"
       v-if="showSettingsModal" 
       :settings="localSettings" 
       :is-connected="false"
@@ -1320,19 +1320,16 @@ function closeSettings() {
   selectedDeviceId.value = ''
 }
 
-function saveSettings(newSettings) {
-  localSettings.value = newSettings
-  saveDeviceSettings(selectedDeviceId.value, newSettings)
+async function saveSettings(newSettings, original) {
+  const id = selectedDeviceId.value
+  try { await saveDeviceSettings(id, newSettings, original) } catch { window.alert(t('streamSettingsError')); return }
   
-  if (selectedDeviceId.value) {
-    connectDevice(selectedDeviceId.value)
-  }
-  closeSettings()
+  if (id) connectDevice(id)
 }
 
-function resetSettings() {
+async function resetSettings() {
   if (selectedDeviceId.value) {
-    deleteDeviceSettings(selectedDeviceId.value)
+    try { await deleteDeviceSettings(selectedDeviceId.value) } catch { window.alert(t('streamSettingsError')); return }
     closeSettings()
   }
 }

@@ -62,7 +62,7 @@
     </div>
 
     <!-- 全局设置编辑器（与主控台同款弹窗） -->
-    <SettingsModal
+    <SettingsModal configuration-status
       v-if="showSettingsModal"
       :settings="editorSettings"
       :is-connected="false"
@@ -79,12 +79,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useDeviceStore } from '@/stores/devices'
 import SettingsModal from '@/components/SettingsModal.vue'
 import LicensePanel from '@/components/LicensePanel.vue'
 import { getDeviceSettings, saveDeviceSettings } from '@/utils/settings'
 
+import { useI18n } from 'vue-i18n'
+const { t } = useI18n()
 const deviceStore = useDeviceStore()
 
 const showSettingsModal = ref(false)
@@ -98,14 +100,19 @@ const bitrateText = computed(() => {
   return s.bwe ? `${s.minBitrate}-${s.maxBitrate} Mbps (BWE)` : `${s.bitrate} Mbps`
 })
 
-const editorSettings = computed(() => getDeviceSettings(''))
+const editorSettings = ref({})
+function reloadDefaults() { globalSettings.value = getDeviceSettings('') }
+onMounted(() => window.addEventListener('cloudphone-settings-updated', reloadDefaults))
+onUnmounted(() => window.removeEventListener('cloudphone-settings-updated', reloadDefaults))
 
 function openEditor() {
+  editorSettings.value = getDeviceSettings('')
   showSettingsModal.value = true
 }
 
-function onSaveGlobalSettings(newSettings) {
-  saveDeviceSettings('', newSettings)
+async function onSaveGlobalSettings(newSettings, original) {
+  try { await saveDeviceSettings('', newSettings, original) }
+  catch { window.alert(t('streamSettingsError')); return }
   globalSettings.value = getDeviceSettings('')
   showSettingsModal.value = false
 }

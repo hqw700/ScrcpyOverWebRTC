@@ -889,7 +889,7 @@
     />
 
     <!-- 连接设置弹窗 -->
-    <SettingsModal 
+    <SettingsModal configuration-status :agent-keys="currentDevice?.info?.settings_keys"
       v-if="showSettingsModal" 
       :settings="localSettings" 
       :is-connected="true"
@@ -981,6 +981,7 @@
 </template>
 
 <script setup>
+import { agentOptions } from '@/utils/streamSync'
 import CameraZoomSlider from '../components/CameraZoomSlider.vue'
 import { ref, shallowRef, computed, onBeforeUnmount, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -1291,28 +1292,31 @@ const currentSessionMode = deviceStore.getDeviceMode(currentId.value)
 const windowMode = currentSessionMode === 'secondary-display'
 const showWindowApps = ref(windowMode)
 const windowSearch = ref('')
-const initialSettings = getDeviceSettings(currentId.value)
+function sessionSettings() {
+  const initialSettings = getDeviceSettings(currentId.value)
 
-if (currentSessionMode === 'camera') {
-  initialSettings.videoSource = 'camera'
-  const camPref = getCameraPreferences(currentId.value)
-  initialSettings.cameraFacing = camPref.cameraFacing
-  initialSettings.cameraId = camPref.cameraId
-  initialSettings.cameraSize = camPref.cameraSize
-  initialSettings.cameraFps = camPref.cameraFps
-  initialSettings.cameraZoomRatio = camPref.cameraZoomRatio || 1.0
-  initialSettings.cameraOrientation = camPref.cameraOrientation || 'auto'
-  initialSettings.audioSource = camPref.audioSource || 'mic'
-  initialSettings.cameraLowPower = Boolean(camPref.cameraLowPower)
-  if (initialSettings.cameraLowPower) {
-    initialSettings.audio = false
-    initialSettings.pageAudioMuted = true
+  if (currentSessionMode === 'camera') {
+    initialSettings.videoSource = 'camera'
+    const camPref = getCameraPreferences(currentId.value)
+    initialSettings.cameraFacing = camPref.cameraFacing
+    initialSettings.cameraId = camPref.cameraId
+    initialSettings.cameraSize = camPref.cameraSize
+    initialSettings.cameraFps = camPref.cameraFps
+    initialSettings.cameraZoomRatio = camPref.cameraZoomRatio || 1.0
+    initialSettings.cameraOrientation = camPref.cameraOrientation || 'auto'
+    initialSettings.audioSource = camPref.audioSource || 'mic'
+    initialSettings.cameraLowPower = Boolean(camPref.cameraLowPower)
+    if (initialSettings.cameraLowPower) {
+      initialSettings.audio = false
+      initialSettings.pageAudioMuted = true
+    }
+  } else {
+    initialSettings.videoSource = 'display'
   }
-} else {
-  initialSettings.videoSource = 'display'
-}
 
-const localSettings = ref(applyPolicyToSettings(initialSettings, authStore.userPolicy))
+  return applyPolicyToSettings(initialSettings, authStore.userPolicy)
+}
+const localSettings = ref(sessionSettings())
 const pageAudioMuted = ref(Boolean(localSettings.value.pageAudioMuted))
 
 if (!authStore.userPolicy && authStore.token) {
@@ -1322,7 +1326,7 @@ if (!authStore.userPolicy && authStore.token) {
 }
 
 const scrcpyOptions = computed(() => {
-  return {
+  return agentOptions({
     ...(windowMode ? { appWindow: { width: 640, height: 960, secondary_display: true, icons: true } } : {}),
     max_fps: localSettings.value.fps,
     max_size: localSettings.value.size,
@@ -1353,7 +1357,7 @@ const scrcpyOptions = computed(() => {
     camera_zoom: Number(localSettings.value.cameraZoomRatio) > 0 ? Number(localSettings.value.cameraZoomRatio) : 1.0,
     camera_orientation: localSettings.value.cameraOrientation || 'auto',
     camera_low_power: Boolean(localSettings.value.cameraLowPower)
-  }
+  }, currentDevice.value?.info)
 })
 
 // --- 📷 摄像头监控专属状态与控制 ---
@@ -1529,7 +1533,7 @@ const isCameraPanning = ref(false)
 const panStartPoint = { x: 0, y: 0 }
 const panStartOffset = { x: 0, y: 0 }
 const cameraRotation = ref(0) // 0, 90, 180, 270
-const cameraMirrored = ref(initialSettings.cameraFacing === 'front')
+const cameraMirrored = ref(localSettings.value.cameraFacing === 'front')
 
 const videoStreamStyle = computed(() => {
   if (!isCameraMode.value) {
@@ -1711,17 +1715,18 @@ function stopRecording() {
   }
 }
 
-function saveSettings(newSettings) {
-  localSettings.value = newSettings
-  pageAudioMuted.value = Boolean(newSettings.pageAudioMuted)
-  
+async function saveSettings(newSettings, original) {
+  const savingId = currentId.value
   isSavingSettingsSelf = true
   try {
-    saveDeviceSettings(currentId.value, newSettings)
-  } finally {
+    await saveDeviceSettings(currentId.value, newSettings, original)
+  } catch { window.alert(t('streamSettingsError')); return } finally {
     isSavingSettingsSelf = false
   }
 
+  if (savingId !== currentId.value) return
+  localSettings.value = newSettings
+  pageAudioMuted.value = Boolean(newSettings.pageAudioMuted)
   // WebSocket 投屏直控模式：直接下发动态参数（支持码率热调 / 分辨率帧率平滑重置），无需卸载重载页面
   if (isWebSocketMode.value && currentId.value) {
     const fps = newSettings.fps || 30
@@ -1755,14 +1760,14 @@ function saveSettings(newSettings) {
   }
 }
 
-function resetSettings() {
+async function resetSettings() {
   isSavingSettingsSelf = true
   try {
-    deleteDeviceSettings(currentId.value)
-  } finally {
+    await deleteDeviceSettings(currentId.value)
+  } catch { window.alert(t('streamSettingsError')); return } finally {
     isSavingSettingsSelf = false
   }
-  localSettings.value = applyPolicyToSettings(getDeviceSettings(currentId.value), authStore.userPolicy) // Loads global settings now
+  localSettings.value = sessionSettings()
   pageAudioMuted.value = Boolean(localSettings.value.pageAudioMuted)
 
   if (isWebSocketMode.value && currentId.value) {
@@ -2318,8 +2323,9 @@ function handleSettingsUpdated(event) {
   }
   const updatedId = event.detail?.deviceId
   if (!updatedId || updatedId === currentId.value) {
-    console.log('[DeviceClient] Settings updated globally or for current device, reloading...')
-    localSettings.value = applyPolicyToSettings(getDeviceSettings(currentId.value), authStore.userPolicy)
+    const next = sessionSettings()
+    if (Object.keys(next).every(k => next[k] === localSettings.value[k])) return
+    localSettings.value = next
     pageAudioMuted.value = Boolean(localSettings.value.pageAudioMuted)
     if (currentId.value) {
       if (isWebSocketMode.value) {

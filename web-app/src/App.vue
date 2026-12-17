@@ -600,6 +600,18 @@
                       <div class="item-desc">{{ $t('topBar.contactDesc') }}</div>
                     </div>
                   </a>
+                  <a href="javascript:void(0)" @click="showWechatModal = true; showHelpMenu = false" class="help-dropdown-item">
+                    <svg class="dropdown-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                      <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                      <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                      <path d="M14 14h3v3h-3zM17 17h4v4h-4zM14 20h1"></path>
+                    </svg>
+                    <div class="item-text">
+                      <div class="item-title">{{ $t('topBar.wechatOfficial') }}</div>
+                      <div class="item-desc">{{ $t('topBar.wechatDesc') }}</div>
+                    </div>
+                  </a>
                   <a href="javascript:void(0)" @click="openUpdateModal(); showHelpMenu = false" class="help-dropdown-item update-item" :class="{ 'has-badge': updateInfo && updateInfo.has_update }">
                     <svg class="dropdown-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
@@ -888,6 +900,20 @@
       :systemVersion="systemVersion"
       @close="showFeedbackModal = false"
     />
+
+    <!-- 微信公众号二维码弹窗 -->
+    <div v-if="showWechatModal" class="wechat-modal-overlay" @click.self="showWechatModal = false">
+      <div class="wechat-modal-card" role="dialog" aria-modal="true" :aria-label="$t('topBar.wechatOfficial')">
+        <div class="wechat-modal-header">
+          <h3>{{ $t('topBar.wechatModalTitle') }}</h3>
+          <button type="button" class="wechat-modal-close" @click="showWechatModal = false" :aria-label="$t('common.close')">×</button>
+        </div>
+        <div class="wechat-modal-body">
+          <img src="/wechat-qr.jpg" :alt="$t('topBar.wechatOfficial')" class="wechat-qr-img" />
+          <p class="wechat-modal-tip">{{ $t('topBar.wechatModalTip') }}</p>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -964,6 +990,7 @@ function getPreviewTagChipStyle(tag) {
 const systemVersion = ref('v0.4.4')
 const showUpdateModal = ref(false)
 const showFeedbackModal = ref(false)
+const showWechatModal = ref(false)
 const updateInfo = ref(null)
 
 function openUpdateModal() {
@@ -2989,5 +3016,84 @@ body { margin: 0; background: var(--bg-primary); color: #c9d1d9; font-family: -a
 .footer-contact-link {
   color: #8b949e;
   text-decoration: none;
+}
+
+.wechat-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(10, 14, 23, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.wechat-modal-card {
+  width: min(360px, 100%);
+  background: var(--bg-secondary, #161b22);
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary, #f0f6fc);
+}
+
+.wechat-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.wechat-modal-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.wechat-modal-close {
+  background: transparent;
+  border: 1px solid var(--border-color, #30363d);
+  color: var(--text-secondary, #8b949e);
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wechat-modal-close:hover {
+  color: var(--text-primary, #f0f6fc);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.wechat-modal-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.wechat-qr-img {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  border-radius: 10px;
+  background: #ffffff;
+  display: block;
+}
+
+.wechat-modal-tip {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary, #8b949e);
+  line-height: 1.5;
 }
 </style>

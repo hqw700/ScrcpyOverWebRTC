@@ -279,7 +279,7 @@
             <template v-if="getVpcsForHost(h).length">
               <div
                 v-for="v in getVpcsForHost(h)"
-                :key="v.id"
+                :key="v.spec.cluster_id + v.id"
                 class="node-vpc-item"
               >
                 <div class="vpc-identity-group">
@@ -289,7 +289,7 @@
                   <span class="vpc-badge-ct">CT {{ v.vmid || '—' }}</span>
                   <span class="vpc-badge-mono">{{ v.bridge }}</span>
                   <span class="vpc-badge-mono">{{ v.spec?.subnet }}</span>
-                  <span :class="['protocol-pill', v.spec?.proxy?.type]">
+                  <span v-if="!v.discovered" :class="['protocol-pill', v.spec?.proxy?.type]">
                     {{ (v.spec?.proxy?.type || 'direct').toUpperCase() }}
                   </span>
                 </div>
@@ -297,7 +297,9 @@
                 <div class="vpc-status-group">
                   <span :class="['status-pill', v.status]">
                     <i class="dot-indicator" :class="v.status"></i>
-                    {{ formatVpcStatus(v.status) }}
+                    {{ v.discovered
+                      ? $t(v.status === 'running' ? 'orchestrator.cardStatusRunning' : 'orchestrator.cardStatusStopped')
+                      : formatVpcStatus(v.status) }}
                   </span>
                   <span v-if="v.error" class="vpc-error-msg" :title="v.error">
                     {{ v.error }}
@@ -307,7 +309,10 @@
                   </span>
                 </div>
 
-                <div class="vpc-action-group">
+                <span v-if="v.discovered" class="muted" :title="$t('orchestrator.inventory.discoveredHint')">
+                  {{ $t('orchestrator.inventory.discovered') }}
+                </span>
+                <div v-else class="vpc-action-group">
                   <button
                     class="table-link"
                     :disabled="isVpcBusy(v)"
@@ -428,6 +433,9 @@
           <option value="stopped">
             {{ $t('orchestrator.filterStopped') }} ({{ stoppedCount }})
           </option>
+          <option value="discovered">
+            {{ $t('orchestrator.inventory.discoveredPhones') }} ({{ discoveredCount }})
+          </option>
           <option value="foreign">
             {{ $t('orchestrator.inventory.statusForeign') }} ({{
               foreignCount
@@ -468,10 +476,23 @@
           }}</span
         >
       </div>
-      <PveInstanceTable
+      <div v-if="discoveryErrors.length" class="deployment-error" role="alert">
+        {{ $t('orchestrator.inventory.discoveryError') }} · {{ discoveryErrors.join(' · ') }}
+      </div>
+      <PveBatchBar
+        ref="batchBar"
         :instances="filteredInstances"
         :clusters="clusters"
+        v-model:selected="selectedRows"
         :pending="actionPending"
+        @busy="batchPending = $event"
+        @refresh="fetchData({ catalog: false })"
+      />
+      <PveInstanceTable
+        v-model:selected="selectedRows"
+        :instances="filteredInstances"
+        :clusters="clusters"
+        :pending="allPending"
         :loading="loading"
         :empty-text="
           instances.length
@@ -514,6 +535,7 @@
       @spec="applySpecPreset"
       @display="applyDisplayPreset"
       @close="showCreateModal = false"
+      @apply-preset="applyCreatePreset"
       @submit="submitCreateInstance"
     />
 
@@ -620,7 +642,8 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="cl in clusters" :key="cl.id">
+                  <template v-for="cl in clusters" :key="cl.id">
+                  <tr>
                     <td>
                       <div class="cluster-name-cell">
                         <span class="name-text">{{ cl.name || cl.id }}</span>
@@ -663,9 +686,6 @@
                       <small v-if="cl.runtime_version" class="muted"
                         >v{{ cl.runtime_version }}</small
                       >
-                      <p v-if="cl.deploy_error" class="deployment-error">
-                        {{ cl.deploy_error }}
-                      </p>
                     </td>
                     <td class="text-right actions-cell">
                       <button
@@ -674,6 +694,13 @@
                           cl.deploy_status === 'deploying' ||
                           deployingClusters[cl.id]
                         "
+                        @click="deployCluster(cl, true)"
+                      >
+                        {{ $t('orchestrator.environment.recheck') }}
+                      </button>
+                      <button
+                        class="btn-table-action"
+                        :disabled="cl.deploy_status === 'deploying' || deployingClusters[cl.id]"
                         @click="deployCluster(cl)"
                       >
                         {{ $t('orchestrator.deployRuntime') }}
@@ -704,6 +731,13 @@
                       </button>
                     </td>
                   </tr>
+                  <tr v-if="cl.deploy_error || getClusterHostStatus(cl)?.error_msg">
+                    <td colspan="7" class="deployment-error">
+                      <div v-if="getClusterHostStatus(cl)?.error_msg">API · {{ getClusterHostStatus(cl).error_msg }}</div>
+                      <div v-if="cl.deploy_error">{{ cl.deploy_error }}</div>
+                    </td>
+                  </tr>
+                  </template>
                 </tbody>
               </table>
             </div>
@@ -800,13 +834,14 @@
               <div class="form-item">
                 <label class="form-label"
                   >{{ $t('orchestrator.labelTokenSecret') }}
-                  <span class="required">*</span></label
+                  <span v-if="!isEditingExistingCluster" class="required">*</span></label
                 >
                 <div class="secret-input-wrapper">
                   <input
                     :type="showSecret ? 'text' : 'password'"
                     v-model="clusterForm.token_secret"
-                    :placeholder="$t('orchestrator.placeholderTokenSecret')"
+                    :placeholder="isEditingExistingCluster ? $t('orchestrator.keepTokenSecret') : $t('orchestrator.placeholderTokenSecret')"
+                    autocomplete="new-password"
                     class="form-input font-mono"
                   />
                   <button
@@ -1114,6 +1149,8 @@ import { Terminal } from 'xterm'
 import { FitAddon } from 'xterm-addon-fit'
 import 'xterm/css/xterm.css'
 import { authHeaders, readError } from '@/utils/api'
+import PveBatchBar from '@/components/pve/PveBatchBar.vue'
+import { rowKey, checkKey, eligible } from '@/components/pve/bulk'
 import PveInstanceTable from '@/components/pve/PveInstanceTable.vue'
 import PveCreateDialog from '@/components/pve/PveCreateDialog.vue'
 import PvePlacementFields from '@/components/pve/PvePlacementFields.vue'
@@ -1136,13 +1173,17 @@ const loadingResources = ref(false)
 const clusterHostLocked = computed(
   () =>
     isEditingExistingCluster.value &&
-    instances.value.some((i) => i.cluster_id === clusterForm.value.id),
+    instances.value.some((i) => !i.discovered && i.cluster_id === clusterForm.value.id),
 )
 const outlets = ref([])
 const searchQuery = ref('')
 const clusterFilter = ref('')
 const statusFilter = ref('all') // 'all' | 'running' | 'stopped'
 const actionPending = ref({})
+const selectedRows = ref([])
+const batchPending = ref({})
+const batchBar = ref(null)
+const allPending = computed(() => ({ ...actionPending.value, ...batchPending.value }))
 
 // 状态过滤交互与快捷切换
 function toggleStatusFilter(target) {
@@ -1211,7 +1252,7 @@ const lastUpdatedText = computed(() =>
 )
 const recordOrder = new Intl.Collator('en', { numeric: true })
 const hostKey = (host) => `${host.cluster_id || ''}:${host.node || ''}`
-const instanceKey = (inst) => `${inst.cluster_id || ''}:${inst.id || inst.vmid}`
+const instanceKey = rowKey
 const asList = (response) =>
   Array.isArray(response)
     ? response
@@ -1421,6 +1462,8 @@ const runningCount = computed(
 const stoppedCount = computed(
   () => instances.value.filter((i) => i.status === 'stopped').length,
 )
+const discoveryErrors = ref([])
+const discoveredCount = computed(() => instances.value.filter((i) => i.discovered).length)
 const missingCount = computed(
   () => instances.value.filter((i) => i.status === 'missing').length,
 )
@@ -1436,8 +1479,11 @@ const filteredInstances = computed(() => {
       if (clusterFilter.value && inst.cluster_id !== clusterFilter.value)
         return false
       // 状态匹配
-      if (statusFilter.value !== 'all' && inst.status !== statusFilter.value)
+      if (statusFilter.value === 'discovered') {
+        if (!inst.discovered) return false
+      } else if (statusFilter.value !== 'all' && inst.status !== statusFilter.value) {
         return false
+      }
 
       // 关键词匹配
       if (!searchQuery.value) return true
@@ -1452,10 +1498,16 @@ const filteredInstances = computed(() => {
         a.vmid - b.vmid || recordOrder.compare(instanceKey(a), instanceKey(b)),
     )
 })
+watch([filteredInstances, allPending], () => {
+  const current = new Set(filteredInstances.value
+    .filter(v => eligible(v) && !allPending.value[rowKey(v)]).map(checkKey))
+  selectedRows.value = selectedRows.value.filter(key => current.has(key))
+})
 const staleInstances = computed(() =>
   filteredInstances.value.filter(
     (inst) =>
       ['missing', 'foreign'].includes(inst.status) &&
+      !inst.claim_pending &&
       !inst.pending_task &&
       !inst.reset_phase,
   ),
@@ -1470,7 +1522,7 @@ async function fetchData({ silent = false, catalog = true } = {}) {
   if (!silent) loading.value = true
   dataRequest = (async () => {
     const paths = [
-      '/api/pve/instances',
+      silent ? '/api/pve/instances' : '/api/pve/instances?refresh=1',
       ...(catalog ? ['/api/pve/templates', '/api/pve/outlets'] : []),
     ]
     const targets = [instances, templates, outlets]
@@ -1481,9 +1533,13 @@ async function fetchData({ silent = false, catalog = true } = {}) {
             headers: authHeaders(),
             signal: inventoryAbort.signal,
           })
-          if (!res.ok) return
-          const list = asList(await res.json())
+          if (!res.ok) throw new Error(await readError(res, res.statusText))
+          const payload = await res.json()
+          const list = asList(payload)
           if (index === 0) {
+            discoveryErrors.value = Object.entries(payload.discovery_errors || {}).map(
+              ([id, message]) => (clusters.value.find((c) => c.id === id)?.name || id) + ' · ' + message,
+            )
             list.sort(
               (a, b) =>
                 a.vmid - b.vmid ||
@@ -1495,8 +1551,10 @@ async function fetchData({ silent = false, catalog = true } = {}) {
             targets[index].value = list
           }
         } catch (err) {
-          if (err.name !== 'AbortError')
+          if (err.name !== 'AbortError') {
+            if (index === 0) discoveryErrors.value = [err.message]
             console.error('Fetch PVE data failed:', err)
+          }
         }
       }),
     )
@@ -1551,7 +1609,7 @@ async function handlePowerAction(inst, action) {
   }
 
   const id = inst.id || String(inst.vmid)
-  actionPending.value[inst.vmid] = true
+  actionPending.value[rowKey(inst)] = true
   try {
     const res = await fetch(`/api/pve/instances/${id}/power`, {
       method: 'POST',
@@ -1583,14 +1641,16 @@ async function handlePowerAction(inst, action) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
     await fetchData().catch(() => {})
   } finally {
-    actionPending.value[inst.vmid] = false
+    actionPending.value[rowKey(inst)] = false
   }
 }
 
 // 快速重置 (Ephemeral Recreation)
 async function handleSafetyAction(inst, action) {
-  const id = inst.id || inst.vmid
-  actionPending.value[inst.vmid] = true
+  const importing = action === 'claim' && (inst.discovered || inst.import_hash)
+  const id = importing ? `observed-${inst.vmid}` : inst.id || inst.vmid
+  const query = importing ? `?cluster_id=${encodeURIComponent(inst.cluster_id)}` : ''
+  actionPending.value[rowKey(inst)] = true
   try {
     let body = {}
     if (action === 'resolve-task') {
@@ -1598,7 +1658,7 @@ async function handleSafetyAction(inst, action) {
       if (!upid) return
       body = { upid: upid.trim() }
     } else if (action === 'claim') {
-      const response = await fetch(`/api/pve/instances/${id}/ownership`, {
+      const response = await fetch(`/api/pve/instances/${id}/ownership${query}`, {
         headers: authHeaders(),
       })
       if (!response.ok)
@@ -1606,7 +1666,7 @@ async function handleSafetyAction(inst, action) {
       const actual = (await response.json()).data
       if (
         !confirm(
-          t('orchestrator.placement.claimConfirm', {
+          t(importing ? 'orchestrator.placement.importConfirm' : 'orchestrator.placement.claimConfirm', {
             ...actual,
             name: actual.hostname || '—',
             network: actual.network || '—',
@@ -1614,7 +1674,7 @@ async function handleSafetyAction(inst, action) {
         )
       )
         return
-      body = { digest: actual.digest }
+      body = { digest: actual.digest, transfer: importing && actual.transfer_required === true }
     } else if (
       !confirm(
         t(
@@ -1624,7 +1684,7 @@ async function handleSafetyAction(inst, action) {
       )
     )
       return
-    const response = await fetch(`/api/pve/instances/${id}/${action}`, {
+    const response = await fetch(`/api/pve/instances/${id}/${action}${query}`, {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
@@ -1636,13 +1696,13 @@ async function handleSafetyAction(inst, action) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
     await fetchData().catch(() => {})
   } finally {
-    actionPending.value[inst.vmid] = false
+    actionPending.value[rowKey(inst)] = false
   }
 }
 
 async function handleForgetMissing() {
   const records = staleInstances.value.filter(
-    (inst) => !actionPending.value[inst.vmid],
+    (inst) => !actionPending.value[rowKey(inst)],
   )
   if (!records.length || clearingMissing.value) return
   if (
@@ -1657,7 +1717,7 @@ async function handleForgetMissing() {
   )
     return
   clearingMissing.value = true
-  for (const inst of records) actionPending.value[inst.vmid] = true
+  for (const inst of records) actionPending.value[rowKey(inst)] = true
   const failures = []
   try {
     for (const inst of records) {
@@ -1678,7 +1738,7 @@ async function handleForgetMissing() {
     }
   } finally {
     await fetchData({ silent: true })
-    for (const inst of records) actionPending.value[inst.vmid] = false
+    for (const inst of records) actionPending.value[rowKey(inst)] = false
     clearingMissing.value = false
   }
   if (failures.length)
@@ -1695,7 +1755,7 @@ async function handleReset(inst) {
   }
 
   const id = inst.id || String(inst.vmid)
-  actionPending.value[inst.vmid] = true
+  actionPending.value[rowKey(inst)] = true
   try {
     const res = await fetch(`/api/pve/instances/${id}/reset`, {
       method: 'POST',
@@ -1724,7 +1784,7 @@ async function handleReset(inst) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
     await fetchData().catch(() => {})
   } finally {
-    actionPending.value[inst.vmid] = false
+    actionPending.value[rowKey(inst)] = false
   }
 }
 
@@ -1732,16 +1792,16 @@ async function handleReset(inst) {
 async function handleDestroy(inst) {
   if (
     !confirm(
-      t('orchestrator.confirmDestroy', { name: inst.name, vmid: inst.vmid }),
+      t(inst.status === 'missing' ? 'orchestrator.inventory.cleanupConfirm' : 'orchestrator.confirmDestroy', { name: inst.name, vmid: inst.vmid }),
     )
   ) {
     return
   }
 
   const id = inst.id || String(inst.vmid)
-  actionPending.value[inst.vmid] = true
+  actionPending.value[rowKey(inst)] = true
   try {
-    const res = await fetch(`/api/pve/instances/${id}`, {
+    const res = await fetch(`/api/pve/instances/${id}${inst.status === 'missing' ? '?missing_only=1' : ''}`, {
       method: 'DELETE',
       headers: authHeaders(),
     })
@@ -1755,7 +1815,7 @@ async function handleDestroy(inst) {
     alert(t('orchestrator.actionFailed', { error: err.message }))
     await fetchData().catch(() => {})
   } finally {
-    actionPending.value[inst.vmid] = false
+    actionPending.value[rowKey(inst)] = false
   }
 }
 
@@ -1766,7 +1826,7 @@ const creating = ref(false)
 const specPreset = ref('standard')
 const displayPreset = ref('portrait720')
 
-const createForm = ref({
+const newCreateForm = () => ({
   name: '',
   cluster_id: '',
   template_id: '',
@@ -1797,6 +1857,16 @@ const createForm = ref({
   unprivileged: false,
 })
 
+const createForm = ref(newCreateForm())
+let applyingPreset = false
+async function applyCreatePreset(config) {
+  applyingPreset = true
+  createForm.value = { ...newCreateForm(), ...config, name: createForm.value.name }
+  specPreset.value = displayPreset.value = 'custom'
+  await nextTick()
+  applyingPreset = false
+  checkCreateEnvironment(config.cluster_id, false)
+}
 function applySpecPreset(preset) {
   const swap = createForm.value.spec.swap_mb
   specPreset.value = preset
@@ -1874,7 +1944,7 @@ function queueEnvironmentCheck() {
     180,
   )
 }
-async function checkCreateEnvironment(clusterId, autoRepair = true, force = false) {
+async function checkCreateEnvironment(clusterId, autoRepair = false, force = false) {
   clearTimeout(environmentTimer)
   const request = ++environmentRequest
   const mode = createForm.value.network_mode || 'static'
@@ -2038,6 +2108,8 @@ async function loadClusterResources() {
     )
       return
     clusterResources.value = resources
+    if (!clusterForm.value.network_outlets?.length && resources.dhcp_candidates?.length)
+      clusterForm.value.network_outlets = resources.dhcp_candidates.map((outlet) => ({ ...outlet }))
     if (!clusterForm.value.default_storage && resources.storages?.length === 1)
       clusterForm.value.default_storage = resources.storages[0].storage
   } catch (err) {
@@ -2111,7 +2183,7 @@ watch(
 watch(
   () => createForm.value.outlet_id,
   () => {
-    if (editingInstance.value || !showCreateModal.value) return
+    if (applyingPreset || editingInstance.value || !showCreateModal.value) return
     const out = createOutlets.value.find(
       (item) => item.id === createForm.value.outlet_id,
     )
@@ -2125,14 +2197,10 @@ async function openCreateModal() {
     openAddClusterForm()
     return
   }
-  if (editingInstance.value) {
-    createForm.value.name = ''
-    createForm.value.custom_ip = ''
-    createForm.value.template_id = ''
-    createForm.value.network_mode = 'dhcp'
-    createForm.value.secondary_outlet_id = ''
-    createForm.value.secondary_custom_ip = ''
-  }
+  createForm.value = newCreateForm()
+  specPreset.value = 'standard'
+  displayPreset.value = 'portrait720'
+  createEnvironment.value = null
   editingInstance.value = null
   if (clusters.value.length > 0) {
     const def = clusters.value.find((c) => c.is_default) || clusters.value[0]
@@ -2198,7 +2266,8 @@ function openEditInstance(inst) {
   showCreateModal.value = true
 }
 
-async function submitCreateInstance() {
+async function submitCreateInstance(batch) {
+  if (creating.value) return
   if (
     !editingInstance.value &&
     (!createEnvironment.value?.ready ||
@@ -2215,6 +2284,10 @@ async function submitCreateInstance() {
   }
   creating.value = true
   try {
+    if (!editingInstance.value && batch?.count > 1) {
+      if (await batchBar.value.createBatch(createForm.value, batch)) showCreateModal.value = false
+      return
+    }
     const url = editingInstance.value
       ? `/api/pve/instances/${editingInstance.value.id || editingInstance.value.vmid}`
       : '/api/pve/instances'
@@ -2336,7 +2409,7 @@ function editCluster(cl) {
     endpoint: cl.endpoint || '',
     node: cl.node || 'pve',
     token_id: cl.token_id || '',
-    token_secret: cl.token_secret || '',
+    token_secret: '',
     ssh_target: cl.ssh_target || '',
     is_default: cl.is_default || false,
     auto_deploy_agent: cl.auto_deploy_agent !== false,
@@ -2365,12 +2438,16 @@ function deploymentText(cl) {
         : 'orchestrator.deployUnknown'),
   )
 }
-async function deployCluster(cl) {
+async function deployCluster(cl, checkOnly = false) {
   deployingClusters.value[cl.id] = true
   try {
     const res = await fetch(
-      `/api/pve/clusters/${encodeURIComponent(cl.id)}/deploy-agent`,
-      { method: 'POST', headers: authHeaders() },
+      `/api/pve/clusters/${encodeURIComponent(cl.id)}/${checkOnly ? 'preflight' : 'deploy-agent'}`,
+      {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: checkOnly ? JSON.stringify({ auto_repair: false, network_mode: 'static' }) : undefined,
+      },
     )
     if (!res.ok)
       throw new Error(await readError(res, 'Runtime deployment failed'))
@@ -2379,7 +2456,7 @@ async function deployCluster(cl) {
     await fetchData().catch(() => {})
   } finally {
     deployingClusters.value[cl.id] = false
-    await fetchClusters()
+    await Promise.all([fetchClusters(), fetchHosts()])
   }
 }
 
@@ -2422,7 +2499,7 @@ async function handleTestClusterForm() {
   if (
     !clusterForm.value.endpoint ||
     !clusterForm.value.token_id ||
-    !clusterForm.value.token_secret
+    (!isEditingExistingCluster.value && !clusterForm.value.token_secret)
   ) {
     testResult.value = {
       success: false,
@@ -2467,7 +2544,7 @@ async function handleSaveClusterForm() {
     !clusterForm.value.endpoint ||
     !clusterForm.value.node ||
     !clusterForm.value.token_id ||
-    !clusterForm.value.token_secret
+    (!isEditingExistingCluster.value && !clusterForm.value.token_secret)
   ) {
     alert(t('orchestrator.requiredConfig'))
     return
@@ -4214,8 +4291,8 @@ button:disabled {
 .deployment-state.deploying {
   color: #93c5fd;
 }
-.deployment-error {
-  max-width: 220px;
+.clusters-table td.deployment-error {
+  color: #fda4af;
   white-space: normal;
   overflow-wrap: anywhere;
   font-size: 11px;

@@ -7,7 +7,7 @@
       @cancel="cancelDialog"
       @close="$emit('close')"
     >
-      <form @submit.prevent="$emit('submit')">
+      <form @submit.prevent="!batchProblem && $emit('submit', { count, start })">
         <header class="dialog-header">
           <div>
             <h2 id="pve-create-title">
@@ -67,6 +67,9 @@
                     </select>
                   </div>
                 </div>
+                <PvePresets v-if="!editing" :form="form" :loading="loadingPlacement || loadingTemplates"
+                  :templates="templates" :outlets="outlets" :storages="storages"
+                  @apply="$emit('apply-preset', $event)" />
                 <div
                   v-if="!editing || environment"
                   class="environment-check"
@@ -225,15 +228,32 @@
                 </div>
                 <div class="config-row">
                   <label for="pve-name">{{
-                    t('orchestrator.labelInstanceName')
+                    t(count > 1 ? 'orchestrator.bulk.prefix' : 'orchestrator.labelInstanceName')
                   }}</label>
                   <div class="field-content">
                     <input
                       id="pve-name"
                       v-model="form.name"
                       :placeholder="t('orchestrator.placeholderInstanceName')"
-                      maxlength="128"
+                      :maxlength="count > 1 ? 120 : 128"
                     />
+                  </div>
+                </div>
+                <div v-if="!editing" class="config-row">
+                  <label for="batch-count">{{ t('orchestrator.bulk.count') }}</label>
+                  <div class="field-content">
+                    <div class="batch-options">
+                      <input id="batch-count" type="number" min="1" max="50" required v-model.number="count" />
+                      <template v-if="count > 1">
+                        <label for="batch-start">{{ t('orchestrator.bulk.startIndex') }}</label>
+                        <input id="batch-start" type="number" min="0" max="999999" required v-model.number="start" />
+                      </template>
+                    </div>
+                    <small v-if="batchProblem" class="batch-warning">{{ batchProblem }}</small>
+                    <small v-else-if="count > 1" class="hint">
+                      {{ example(start) }} … {{ example(start + count - 1) }} ·
+                      {{ t('orchestrator.bulk.total', { cpu: form.spec.cores * count, ram: form.spec.memory_mb * count / 1024, disk: form.spec.disk_gb * count }) }}
+                    </small>
                   </div>
                 </div>
               </section>
@@ -630,6 +650,7 @@
             :disabled="
               creating ||
               environmentBlocked ||
+              !!batchProblem ||
               !!staticNetworkProblem ||
               (!editing &&
                 (loadingTemplates ||
@@ -655,6 +676,7 @@
   </Teleport>
 </template>
 <script setup>
+import PvePresets from './PvePresets.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
@@ -677,12 +699,24 @@ const props = defineProps({
 const emit = defineEmits([
   'close',
   'submit',
+  'apply-preset',
   'spec',
   'display',
   'repair-environment',
   'check-environment',
   'configure-placement',
 ])
+const count = ref(1)
+const start = ref(1)
+const example = i => form.value.name.trim() + String(i).padStart(3, '0')
+const batchProblem = computed(() => {
+  if (props.editing || count.value <= 1) return ''
+  if (!form.value.name.trim() || !form.value.signalingServer.trim()) return t('orchestrator.bulk.needName')
+  if (form.value.custom_ip || form.value.secondary_custom_ip ||
+    (form.value.secondary_outlet_id && !selectedSecondaryOutlet.value?.dedicated_pool))
+    return t('orchestrator.bulk.autoIP')
+  return ''
+})
 const placementMissing = computed(
   () =>
     !props.editing &&
@@ -859,6 +893,9 @@ function cancelDialog(event) {
 }
 </script>
 <style scoped>
+.batch-options { display:flex; align-items:center; gap:12px }
+.batch-options input { max-width:100px }
+.batch-warning { color:#ffcc73 }
 .create-dialog {
   padding: 0;
   position: fixed;
@@ -1276,6 +1313,9 @@ fieldset:disabled {
 </style>
 
 <style scoped>
+.batch-options { display:flex; align-items:center; gap:12px }
+.batch-options input { max-width:100px }
+.batch-warning { color:#ffcc73 }
 .environment-check {
   margin: 10px 0 16px;
   padding: 12px 14px;

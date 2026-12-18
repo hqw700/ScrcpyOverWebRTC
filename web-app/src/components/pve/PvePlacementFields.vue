@@ -45,6 +45,9 @@
         {{ t('orchestrator.placement.addOutlet') }}
       </button>
     </header>
+    <p v-if="form.network_outlets?.some((o) => o.id === 'auto-' + o.bridge && o.network_mode === 'dhcp')" class="hint">
+      {{ t('orchestrator.inventory.bridgeHint') }}
+    </p>
     <fieldset v-for="(out, index) in form.network_outlets" :key="index">
       <div class="outlet-grid">
         <label

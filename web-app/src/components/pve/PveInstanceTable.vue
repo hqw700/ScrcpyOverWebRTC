@@ -7,6 +7,12 @@
     <table class="instance-table" :aria-busy="loading">
       <thead>
         <tr>
+          <th class="selection">
+            <input type="checkbox" :aria-label="t('orchestrator.bulk.selectAll')"
+              :disabled="!available.length" :checked="!!available.length && selected.length === available.length"
+              :indeterminate="selected.length > 0 && selected.length < available.length"
+              @change="selected = $event.target.checked ? available : []" />
+          </th>
           <th>{{ t('orchestrator.colInstance') }}</th>
           <th>{{ t('orchestrator.colStatus') }}</th>
           <th>{{ t('orchestrator.colPlacement') }}</th>
@@ -22,12 +28,17 @@
           v-for="inst in instances"
           :key="`${inst.cluster_id || ''}:${inst.id || inst.vmid}`"
         >
+          <td class="selection">
+            <input type="checkbox" v-model="selected" :value="checkKey(inst)"
+              :aria-label="t('orchestrator.bulk.select') + ' ' + inst.name"
+              :disabled="!eligible(inst) || !!pending[rowKey(inst)]" />
+          </td>
           <td>
             <strong class="truncate name" :title="inst.name">{{
               inst.name
             }}</strong
             ><span class="secondary mono">{{
-              inst.agent_id || inst.id || `CT ${inst.vmid}`
+              inst.discovered ? `CT ${inst.vmid}` : inst.agent_id || inst.id || `CT ${inst.vmid}`
             }}</span>
           </td>
           <td>
@@ -48,7 +59,7 @@
             >
             <span
               v-if="
-                !isStale(inst) && (!inst.ownership_id || inst.claim_pending)
+                !inst.discovered && !isStale(inst) && (!inst.ownership_id || inst.claim_pending)
               "
               class="secondary instance-error"
               >{{ t('orchestrator.placement.ownershipUnverified') }}</span
@@ -63,7 +74,7 @@
                   : 'orchestrator.inventory.missingHint',
               )
             }}</span>
-            <span v-else class="secondary" :title="inst.snapshot_error">{{
+            <span v-else-if="!inst.discovered" class="secondary" :title="inst.snapshot_error">{{
               t(
                 inst.snapshot_status === 'ready'
                   ? 'orchestrator.placement.baselineReady'
@@ -89,9 +100,9 @@
             }}</span
             ><span
               class="secondary truncate"
-              :title="`${inst.node || '—'} · ${inst.template_name || inst.template_id || '—'}`"
+              :title="`${inst.node || '—'} · ${inst.template_name || inst.template_id || inst.storage || '—'}`"
               >{{ inst.node || '—' }} ·
-              {{ inst.template_name || inst.template_id || '—' }}</span
+              {{ inst.template_name || inst.template_id || inst.storage || '—' }}</span
             >
           </td>
           <td>
@@ -180,11 +191,23 @@
             >
           </td>
           <td>
-            <div class="row-actions" :aria-busy="!!pending[inst.vmid]">
+            <div class="row-actions" :aria-busy="!!pending[rowKey(inst)]">
               <button
-                v-if="isStale(inst)"
+                v-if="inst.status === 'missing' && inst.ownership_id && !inst.claim_pending"
+                :disabled="pending[rowKey(inst)] || !!inst.pending_task || !!inst.reset_phase"
+                @click="$emit('destroy', inst)"
+              >
+                {{ t('orchestrator.inventory.cleanupDirectory') }}
+              </button>
+              <button
+                v-if="inst.discovered || inst.import_hash"
+                :disabled="pending[rowKey(inst)]"
+                @click="$emit('claim', inst)"
+              >{{ t('orchestrator.placement.claim') }}</button>
+              <button
+                v-else-if="isStale(inst)"
                 :disabled="
-                  pending[inst.vmid] ||
+                  pending[rowKey(inst)] ||
                   !!inst.pending_task ||
                   !!inst.reset_phase
                 "
@@ -196,7 +219,7 @@
                 <button
                   :disabled="
                     inst.status !== 'running' ||
-                    pending[inst.vmid] ||
+                    pending[rowKey(inst)] ||
                     !inst.ownership_id ||
                     inst.claim_pending ||
                     !!inst.reset_phase
@@ -208,7 +231,7 @@
                 <button
                   v-if="inst.status === 'stopped'"
                   :disabled="
-                    pending[inst.vmid] ||
+                    pending[rowKey(inst)] ||
                     !inst.ownership_id ||
                     inst.claim_pending ||
                     !!inst.reset_phase
@@ -221,7 +244,7 @@
                   v-else
                   :disabled="
                     inst.status !== 'running' ||
-                    pending[inst.vmid] ||
+                    pending[rowKey(inst)] ||
                     !inst.ownership_id ||
                     inst.claim_pending ||
                     !!inst.reset_phase
@@ -232,7 +255,7 @@
                 </button>
                 <select
                   :aria-label="`${t('orchestrator.moreActions')} · ${inst.name}`"
-                  :disabled="pending[inst.vmid]"
+                  :disabled="pending[rowKey(inst)]"
                   @change="moreAction($event, inst)"
                 >
                   <option value="">{{ t('orchestrator.moreActions') }}</option>
@@ -310,7 +333,7 @@
           </td>
         </tr>
         <tr v-if="!instances.length">
-          <td colspan="8" class="empty-cell">
+          <td colspan="9" class="empty-cell">
             {{ loading ? t('orchestrator.btnRefresh') + '…' : emptyText }}
           </td>
         </tr>
@@ -320,6 +343,11 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+import { checkKey, rowKey, eligible } from './bulk'
+const selected = defineModel('selected', { type: Array, default: () => [] })
+const available = computed(() => props.instances
+  .filter(v => eligible(v) && !props.pending[rowKey(v)]).map(checkKey))
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 const props = defineProps({
@@ -435,28 +463,31 @@ function moreAction(event, inst) {
 .instance-table tbody tr:hover {
   background: #172337;
 }
-.instance-table th:nth-child(1) {
-  width: 14%;
-}
+.instance-table .selection { width: 36px; padding: 0; text-align: center }
+.selection input { accent-color: #4a91ff; cursor: pointer }
+.instance-table tbody tr:has(input:checked) { background: #1b3555 }
 .instance-table th:nth-child(2) {
-  width: 9%;
+  width: 14%;
 }
 .instance-table th:nth-child(3) {
-  width: 14%;
+  width: 9%;
 }
 .instance-table th:nth-child(4) {
-  width: 12%;
+  width: 14%;
 }
 .instance-table th:nth-child(5) {
-  width: 13%;
+  width: 12%;
 }
 .instance-table th:nth-child(6) {
-  width: 11%;
-}
-.instance-table th:nth-child(7) {
   width: 13%;
 }
+.instance-table th:nth-child(7) {
+  width: 11%;
+}
 .instance-table th:nth-child(8) {
+  width: 13%;
+}
+.instance-table th:nth-child(9) {
   width: 210px;
 }
 .truncate {

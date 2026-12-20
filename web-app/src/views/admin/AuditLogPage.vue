@@ -70,6 +70,7 @@ const PAGE_SIZE = 50
 
 // action 英文标识列表
 const ACTION_KEYS = [
+  'openapi_enable', 'openapi_disable', 'openapi_create', 'openapi_revoke', 'openapi_change',
   'user_create',
   'user_delete',
   'user_rename',

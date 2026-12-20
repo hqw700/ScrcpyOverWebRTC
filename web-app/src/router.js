@@ -60,6 +60,12 @@ const routes = [
     meta: { adminOnly: true, title: '设备租约运营' }
   },
   {
+    path: '/admin/developer',
+    name: 'Developer',
+    component: () => import('@/views/admin/DeveloperPage.vue'),
+    meta: { adminOnly: true, title: '开发者中心' }
+  },
+  {
     path: '/admin/audit',
     name: 'AuditLog',
     component: () => import('@/views/admin/AuditLogPage.vue'),

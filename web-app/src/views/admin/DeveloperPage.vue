@@ -33,11 +33,18 @@
         </fieldset>
         <fieldset>
           <legend>{{ t('developer.scopes') }}</legend>
+          <label v-if="full" class="range">{{ t('developer.preset') }}
+            <select v-model="preset" @change="applyPreset">
+              <option v-for="key in Object.keys(presets)" :key="key" :value="key">{{ t('developer.presets.' + key) }}</option>
+            </select>
+          </label>
           <div class="choices">
             <label v-for="(label, scope) in permissions" :key="scope">
-              <input type="checkbox" v-model="scopes" :value="scope" :disabled="!full" />{{ t(label) }}
+              <input type="checkbox" v-model="scopes" :value="scope" @change="preset = 'custom'" :disabled="!full || (scope === 'tag.manage' && !allDevices)" />{{ t(label) }}
             </label>
           </div>
+          <p v-if="full && !allDevices">{{ t('developer.globalTags') }}</p>
+          <p v-if="scopes.some(scope => risky.includes(scope))" class="warning">{{ t('developer.risk') }}</p>
           <p v-if="scopes.includes('input.write')">{{ t('developer.clipboard') }}</p>
         </fieldset>
         <button class="primary" :disabled="busy || (!allDevices && !ids.length) || !name">{{ t(scopes.length ? 'developer.createScoped' : 'developer.create') }}</button>
@@ -75,7 +82,7 @@
   </main>
 </template>
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { authHeaders } from '@/utils/api'
 import { useDeviceStore } from '@/stores/devices'
@@ -84,10 +91,32 @@ const { t } = useI18n()
 const store = useDeviceStore()
 const devices = computed(() => [...store.devices, ...store.offlineDevices])
 const full = ref(false), scopes = ref([])
-const permissions = { 'screen.read': 'developer.screen', 'input.write': 'developer.input', 'app.start': 'developer.app' }
+const permissions = {
+  'screen.read': 'developer.screen', 'input.write': 'developer.input', 'app.start': 'developer.app',
+  'device.inspect': 'developer.inspect', 'device.write': 'developer.alias', 'device.screen': 'developer.power',
+  'tag.bind': 'developer.bind', 'tag.manage': 'developer.manage',
+  'device.disconnect': 'developer.disconnect', 'device.reboot': 'developer.reboot', 'device.delete': 'developer.remove'
+}
+const risky = ['device.disconnect', 'device.reboot', 'device.delete', 'tag.manage']
+const preset = ref('basic')
+const presets = {
+  basic: [],
+  assistant: ['screen.read', 'input.write', 'app.start'],
+  testing: ['screen.read', 'input.write', 'app.start', 'device.inspect', 'device.screen'],
+  operations: ['device.inspect', 'device.write', 'device.screen', 'tag.bind'],
+  business: ['device.inspect', 'tag.bind'],
+  custom: null
+}
+function applyPreset() {
+  if (presets[preset.value]) scopes.value = [...presets[preset.value]]
+}
 const origin = window.location.origin
 const hostname = window.location.hostname.replace(/^\[|\]$/g, '')
 const allDevices = ref(true), cert = ref(null)
+
+watch(allDevices, all => {
+  if (!all) scopes.value = scopes.value.filter(scope => scope !== 'tag.manage')
+})
 
 function downloadCA() {
   const href = URL.createObjectURL(new Blob([cert.value.ca_pem], { type: 'application/x-pem-file' }))
@@ -121,7 +150,10 @@ async function request(change) {
     const data = await res.json()
     cert.value = data.tls || null
     full.value = data.level === 'full'
-    if (!full.value || data.secret) scopes.value = []
+    if (!full.value || data.secret) {
+      scopes.value = []
+      preset.value = 'basic'
+    }
     enabled.value = data.enabled
     keys.value = data.keys
     loaded.value = true
@@ -162,7 +194,7 @@ article { border-top:1px solid #30363d; padding-top:12px }
 small { display:block }
 a,.active { color:#67d6bc; font-size:13px }
 label { display:flex; gap:8px; align-items:center; font-size:14px; overflow-wrap:anywhere }
-fieldset,input,button,code,aside { border:1px solid #344252; border-radius:8px; padding:9px 12px; color:inherit; background:#0d1117 }
+fieldset,select,input,button,code,aside { border:1px solid #344252; border-radius:8px; padding:9px 12px; color:inherit; background:#0d1117 }
 fieldset { width:100%; min-width:0 }
 .range { display:flex; flex-wrap:wrap; gap:12px 28px; margin:4px 0 10px }
 .cert { border-color:#344252 }
@@ -173,5 +205,6 @@ button:disabled { opacity:.5; cursor:default }
 button:hover { border-color:#60a5fa }
 code { display:block; margin:10px 0; overflow-wrap:anywhere; user-select:all }
 aside { border-color:#d5ab51 }
+.warning { color:#f4bd71 }
 [role=alert] { color:#ff9292 }
 </style>

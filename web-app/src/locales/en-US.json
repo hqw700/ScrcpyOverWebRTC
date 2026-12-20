@@ -1,7 +1,26 @@
 {
   "developer": {
     "title": "Developer Center",
-    "hint": "Free licenses allow basic queries only. A paid license enables screenshots, input and app launch for new keys.",
+    "inspect": "Inspect sessions, leases and properties",
+    "alias": "Edit device aliases",
+    "power": "Wake or sleep display",
+    "bind": "Assign and remove device tags",
+    "manage": "Manage global tags (including deletion)",
+    "disconnect": "Disconnect sessions",
+    "reboot": "Reboot Android",
+    "remove": "Remove offline records",
+    "preset": "Permission preset",
+    "globalTags": "Global tag management requires all devices.",
+    "risk": "These permissions may interrupt sessions or delete data. MCP hides deletion, disconnect and reboot tools by default.",
+    "presets": {
+      "basic": "Basic queries",
+      "assistant": "AI assistant",
+      "testing": "Test automation",
+      "operations": "Device operations",
+      "business": "Business management",
+      "custom": "Custom"
+    },
+    "hint": "Free keys support basic queries only. Paid licenses can grant control, device and tag permissions to new keys.",
     "on": "Enabled",
     "off": "Disabled",
     "enable": "Enable OpenAPI",

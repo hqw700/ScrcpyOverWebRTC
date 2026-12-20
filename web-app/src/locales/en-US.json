@@ -73,7 +73,7 @@
         },
         "all": {
           "title": "Full access",
-          "desc": "All 11 current permissions, including global tags, disconnect, reboot and record deletion."
+          "desc": "All 15 current permissions, including users, leases, global tags and destructive actions."
         }
       },
       "customToggle": "Customize granular permissions",
@@ -84,8 +84,11 @@
       "groups": {
         "control": "Screen & Automation",
         "ops": "Device & Tag Ops",
+        "usersLeases": "Users & Leases",
         "danger": "High-risk Actions"
       },
+      "allDevicesScopeHint": "These management permissions require All devices.",
+      "allDevicesAutoDropped": "Switched to selected devices. Management permissions requiring All devices were removed.",
       "globalTagsAutoDropped": "Switched to selected devices. Global tag management was removed.",
       "globalTags": "Global tag management requires all devices.",
       "risk": "Includes actions that interrupt sessions or delete data. MCP hides disconnect, reboot and delete tools unless CY_MCP_DESTRUCTIVE=1 is set.",
@@ -143,6 +146,10 @@
     "power": "Wake or sleep display",
     "bind": "Assign and remove device tags",
     "manage": "Manage global tags (including deletion)",
+    "userRead": "Read ordinary users and policies",
+    "userManage": "Manage ordinary users and policies",
+    "leaseRead": "Read device leases",
+    "leaseManage": "Allocate, extend and revoke leases",
     "disconnect": "Disconnect sessions",
     "reboot": "Reboot Android",
     "remove": "Remove offline records",

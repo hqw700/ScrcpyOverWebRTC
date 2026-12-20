@@ -501,7 +501,7 @@
                             :class="{
                               'is-checked': scopes.includes(scope),
                               'is-danger': group.danger,
-                              'is-disabled': scope === 'tag.manage' && !allDevices
+                              'is-disabled': ALL_DEVICES_ONLY_SCOPES.includes(scope) && !allDevices
                             }"
                           >
                             <input
@@ -509,7 +509,7 @@
                               class="sr-only"
                               :value="scope"
                               v-model="scopes"
-                              :disabled="scope === 'tag.manage' && !allDevices"
+                              :disabled="ALL_DEVICES_ONLY_SCOPES.includes(scope) && !allDevices"
                             />
                             <span class="check-box">
                               <svg v-if="scopes.includes(scope)" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -519,7 +519,7 @@
                             <span class="chip-text">{{ t(scopeLabelKey[scope]) }}</span>
                           </label>
                         </div>
-                        <p v-if="group.id === 'ops' && !allDevices" class="field-hint">{{ t('developer.drawer.globalTags') }}</p>
+                        <p v-if="(group.id === 'ops' || group.id === 'usersLeases') && !allDevices" class="field-hint">{{ t('developer.drawer.allDevicesScopeHint') }}</p>
                       </div>
                     </div>
                   </div>
@@ -635,8 +635,10 @@ const store = useDeviceStore()
 
 const CONTROL_SCOPES = ['screen.read', 'input.write', 'app.start', 'device.screen']
 const OPS_SCOPES = ['device.inspect', 'device.write', 'tag.bind', 'tag.manage']
+const USER_LEASE_SCOPES = ['user.read', 'user.manage', 'lease.read', 'lease.manage']
 const DANGER_SCOPES = ['device.disconnect', 'device.reboot', 'device.delete']
-const ALL_SCOPES = [...CONTROL_SCOPES, ...OPS_SCOPES, ...DANGER_SCOPES]
+const ALL_DEVICES_ONLY_SCOPES = ['tag.manage', ...USER_LEASE_SCOPES]
+const ALL_SCOPES = [...CONTROL_SCOPES, ...OPS_SCOPES, ...USER_LEASE_SCOPES, ...DANGER_SCOPES]
 const AUTOMATION_SCOPES = ['screen.read', 'input.write', 'app.start', 'device.screen', 'device.inspect']
 
 const scopeLabelKey = {
@@ -648,6 +650,10 @@ const scopeLabelKey = {
   'device.write': 'developer.alias',
   'tag.bind': 'developer.bind',
   'tag.manage': 'developer.manage',
+  'user.read': 'developer.userRead',
+  'user.manage': 'developer.userManage',
+  'lease.read': 'developer.leaseRead',
+  'lease.manage': 'developer.leaseManage',
   'device.disconnect': 'developer.disconnect',
   'device.reboot': 'developer.reboot',
   'device.delete': 'developer.remove'
@@ -656,6 +662,7 @@ const scopeLabelKey = {
 const scopeGroups = [
   { id: 'control', items: CONTROL_SCOPES, danger: false },
   { id: 'ops', items: OPS_SCOPES, danger: false },
+  { id: 'usersLeases', items: USER_LEASE_SCOPES, danger: false },
   { id: 'danger', items: DANGER_SCOPES, danger: true }
 ]
 
@@ -763,9 +770,9 @@ const submitLabel = computed(() => {
 })
 
 watch(allDevices, (isAll) => {
-  if (!isAll && scopes.value.includes('tag.manage')) {
-    scopes.value = scopes.value.filter(s => s !== 'tag.manage')
-    noticeMessage.value = t('developer.drawer.globalTagsAutoDropped')
+  if (!isAll && scopes.value.some(s => ALL_DEVICES_ONLY_SCOPES.includes(s))) {
+    scopes.value = scopes.value.filter(s => !ALL_DEVICES_ONLY_SCOPES.includes(s))
+    noticeMessage.value = t('developer.drawer.allDevicesAutoDropped')
   }
 })
 
@@ -797,7 +804,7 @@ function selectTier(tierId) {
 function selectGroup(group) {
   const next = new Set(scopes.value)
   for (const s of group.items) {
-    if (s === 'tag.manage' && !allDevices.value) continue
+    if (ALL_DEVICES_ONLY_SCOPES.includes(s) && !allDevices.value) continue
     next.add(s)
   }
   scopes.value = ALL_SCOPES.filter(s => next.has(s))

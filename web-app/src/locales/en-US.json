@@ -73,7 +73,7 @@
         },
         "all": {
           "title": "Full access",
-          "desc": "All 15 current permissions, including users, leases, global tags and destructive actions."
+          "desc": "All 17 current permissions, including users, leases, settings, global tags and destructive actions."
         }
       },
       "customToggle": "Customize granular permissions",
@@ -146,6 +146,8 @@
     "power": "Wake or sleep display",
     "bind": "Assign and remove device tags",
     "manage": "Manage global tags (including deletion)",
+    "settingsRead": "Read global, device and effective settings",
+    "settingsWrite": "Update and reset stream settings",
     "userRead": "Read ordinary users and policies",
     "userManage": "Manage ordinary users and policies",
     "leaseRead": "Read device leases",

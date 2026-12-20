@@ -634,7 +634,7 @@ const { t } = useI18n()
 const store = useDeviceStore()
 
 const CONTROL_SCOPES = ['screen.read', 'input.write', 'app.start', 'device.screen']
-const OPS_SCOPES = ['device.inspect', 'device.write', 'tag.bind', 'tag.manage']
+const OPS_SCOPES = ['device.inspect', 'device.write', 'tag.bind', 'tag.manage', 'settings.read', 'settings.write']
 const USER_LEASE_SCOPES = ['user.read', 'user.manage', 'lease.read', 'lease.manage']
 const DANGER_SCOPES = ['device.disconnect', 'device.reboot', 'device.delete']
 const ALL_DEVICES_ONLY_SCOPES = ['tag.manage', ...USER_LEASE_SCOPES]
@@ -650,6 +650,8 @@ const scopeLabelKey = {
   'device.write': 'developer.alias',
   'tag.bind': 'developer.bind',
   'tag.manage': 'developer.manage',
+  'settings.read': 'developer.settingsRead',
+  'settings.write': 'developer.settingsWrite',
   'user.read': 'developer.userRead',
   'user.manage': 'developer.userManage',
   'lease.read': 'developer.leaseRead',

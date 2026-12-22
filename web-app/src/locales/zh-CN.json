@@ -73,7 +73,7 @@
         },
         "all": {
           "title": "全部权限",
-          "desc": "授予当前全部 17 项能力，含用户、租约、配置、标签管理及高危操作。"
+          "desc": "授予当前全部 18 项能力，含用户、租约、配置、标签、Shell 及高危操作。"
         }
       },
       "customToggle": "自定义细粒度权限",
@@ -91,7 +91,7 @@
       "allDevicesAutoDropped": "已切换为指定设备，已自动移除要求全部设备的管理权限。",
       "globalTagsAutoDropped": "已切换为指定设备，已自动移除「管理全局标签」。",
       "globalTags": "管理全局标签需要选择全部设备。",
-      "risk": "包含可能中断会话或删除数据的操作。MCP 默认隐藏断开、重启与删除工具，需显式设置 CY_MCP_DESTRUCTIVE=1。",
+      "risk": "包含可能中断会话或删除数据的操作。MCP 默认隐藏高危工具（需 CY_MCP_DESTRUCTIVE=1），Shell 工具需单独设置 CY_MCP_SHELL=1。",
       "clipboard": "中文输入需要可用的 scrcpy 控制通道，并会覆盖设备剪贴板。",
       "allDesc": "自动包含当前账号有权访问的设备，以及以后新增的设备。",
       "selectedDesc": "仅允许访问下方勾选的设备。",
@@ -152,9 +152,12 @@
     "userManage": "管理普通用户与策略",
     "leaseRead": "查看设备租约",
     "leaseManage": "分配、续期与回收租约",
+    "shareRead": "查看免密分享状态",
+    "shareManage": "创建、修改、续期与撤销免密分享",
     "disconnect": "断开投屏会话",
     "reboot": "重启 Android",
     "remove": "删除离线设备记录",
+    "shellExecute": "执行单设备 Shell 命令",
     "screen": "实时截图",
     "input": "点击、滑动、按键及文本输入",
     "app": "启动应用",

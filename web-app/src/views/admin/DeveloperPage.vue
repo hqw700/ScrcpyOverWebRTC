@@ -634,9 +634,9 @@ const { t } = useI18n()
 const store = useDeviceStore()
 
 const CONTROL_SCOPES = ['screen.read', 'input.write', 'app.start', 'device.screen']
-const OPS_SCOPES = ['device.inspect', 'device.write', 'tag.bind', 'tag.manage', 'settings.read', 'settings.write']
+const OPS_SCOPES = ['device.inspect', 'device.write', 'tag.bind', 'tag.manage', 'settings.read', 'settings.write', 'share.read', 'share.manage']
 const USER_LEASE_SCOPES = ['user.read', 'user.manage', 'lease.read', 'lease.manage']
-const DANGER_SCOPES = ['device.disconnect', 'device.reboot', 'device.delete']
+const DANGER_SCOPES = ['device.disconnect', 'device.reboot', 'device.delete', 'shell.execute']
 const ALL_DEVICES_ONLY_SCOPES = ['tag.manage', ...USER_LEASE_SCOPES]
 const ALL_SCOPES = [...CONTROL_SCOPES, ...OPS_SCOPES, ...USER_LEASE_SCOPES, ...DANGER_SCOPES]
 const AUTOMATION_SCOPES = ['screen.read', 'input.write', 'app.start', 'device.screen', 'device.inspect']
@@ -652,13 +652,16 @@ const scopeLabelKey = {
   'tag.manage': 'developer.manage',
   'settings.read': 'developer.settingsRead',
   'settings.write': 'developer.settingsWrite',
+  'share.read': 'developer.shareRead',
+  'share.manage': 'developer.shareManage',
   'user.read': 'developer.userRead',
   'user.manage': 'developer.userManage',
   'lease.read': 'developer.leaseRead',
   'lease.manage': 'developer.leaseManage',
   'device.disconnect': 'developer.disconnect',
   'device.reboot': 'developer.reboot',
-  'device.delete': 'developer.remove'
+  'device.delete': 'developer.remove',
+  'shell.execute': 'developer.shellExecute'
 }
 
 const scopeGroups = [

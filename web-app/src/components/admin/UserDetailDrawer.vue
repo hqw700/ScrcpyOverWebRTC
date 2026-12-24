@@ -287,6 +287,32 @@
               </div>
             </section>
 
+            <!-- SmartP2P 加速权限与个人每日上限 -->
+            <section class="drawer-section">
+              <div class="section-title">⚡ SmartP2P 极速加速（共享实例额度池）</div>
+              <div class="toggle-list">
+                <label class="toggle-item" :class="{ active: !!formPolicy.smart_p2p_enabled }">
+                  <input type="checkbox" v-model="formPolicy.smart_p2p_enabled" />
+                  <div class="toggle-text">
+                    <div class="toggle-title">允许该普通账户使用 SmartP2P</div>
+                    <div class="toggle-desc">
+                      今日已用 {{ props.user.smart_p2p_used_today || 0 }} 次；关闭后该账户仅走标准 WebRTC / 默认线路
+                    </div>
+                  </div>
+                </label>
+              </div>
+              <div v-if="formPolicy.smart_p2p_enabled" style="margin-top: 10px; display: flex; align-items: center; gap: 10px;">
+                <label style="font-size: 12px; color: var(--text-secondary, #9aa4b2);">每日个人上限（-1 表示共享总池不单设限）</label>
+                <input
+                  type="number"
+                  min="-1"
+                  step="1"
+                  v-model.number="formPolicy.smart_p2p_daily_limit"
+                  style="width: 96px; padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.15); background: rgba(0,0,0,0.2); color: inherit;"
+                />
+              </div>
+            </section>
+
             <!-- 设置值 -->
             <section class="drawer-section">
               <div class="section-title">{{ $t('users.drawer.forcedSettings') }}</div>
@@ -642,6 +668,8 @@ const editorSettings = computed(() => draftSettings.value || getDeviceSettings('
 function resetPolicyForm() {
   const p = {}
   forbidDims.value.forEach(dim => { p[dim.key] = !!props.user[dim.key] })
+  p.smart_p2p_enabled = !!props.user.smart_p2p_enabled
+  p.smart_p2p_daily_limit = props.user.smart_p2p_daily_limit ?? -1
   formPolicy.value = p
   draftSettings.value = props.user.settings
     ? { ...getDeviceSettings(''), ...props.user.settings }
@@ -663,7 +691,13 @@ function onSettingsEditorSave(newSettings) {
 async function savePolicy() {
   saving.value = true
   try {
-    const policy = { settings: draftSettings.value }
+    const policy = {
+      settings: draftSettings.value,
+      smart_p2p_enabled: !!formPolicy.value.smart_p2p_enabled,
+      smart_p2p_daily_limit: Number.isFinite(Number(formPolicy.value.smart_p2p_daily_limit))
+        ? Math.max(-1, Math.trunc(Number(formPolicy.value.smart_p2p_daily_limit)))
+        : -1
+    }
     forbidDims.value.forEach(dim => { policy[dim.key] = !!formPolicy.value[dim.key] })
     const body = { username: props.user.username, policy }
     if (expireChoice.value === 'keep') {

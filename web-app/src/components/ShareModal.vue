@@ -164,6 +164,10 @@
                   <input type="checkbox" v-model="allowAudio" />
                   <span>{{ $t('share.permAudio') }}</span>
                 </label>
+                <label class="perm-check-item" title="允许访客在 PC/Android 客户端使用 SmartP2P 加速（将消耗宿主实例共享额度）">
+                  <input type="checkbox" v-model="allowSmartP2P" />
+                  <span>⚡ SmartP2P（耗宿主额度）</span>
+                </label>
               </div>
             </div>
 
@@ -290,6 +294,7 @@ const allowBitrate = ref(true)
 const allowFps = ref(true)
 const allowResolution = ref(true)
 const allowAudio = ref(true)
+const allowSmartP2P = ref(true)
 const password = ref('')
 const description = ref('')
 const loading = ref(false)
@@ -347,6 +352,7 @@ async function createShare() {
         forbid_fps: !allowFps.value,
         forbid_resolution: !allowResolution.value,
         forbid_audio: !allowAudio.value,
+        allow_smart_p2p: allowSmartP2P.value,
         guest_settings: currentSettings || undefined
       })
     })

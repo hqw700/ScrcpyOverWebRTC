@@ -164,9 +164,9 @@
                   <input type="checkbox" v-model="allowAudio" />
                   <span>{{ $t('share.permAudio') }}</span>
                 </label>
-                <label class="perm-check-item" title="允许访客在 PC/Android 客户端使用 SmartP2P 加速（将消耗宿主实例共享额度）">
+                <label class="perm-check-item" title="允许访客在 PC/Android 客户端使用穿云速连（SmartLink，将消耗宿主实例共享额度）">
                   <input type="checkbox" v-model="allowSmartP2P" />
-                  <span>⚡ SmartP2P（耗宿主额度）</span>
+                  <span>⚡ 穿云速连（耗宿主额度）</span>
                 </label>
               </div>
             </div>

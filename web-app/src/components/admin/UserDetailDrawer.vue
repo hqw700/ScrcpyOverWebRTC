@@ -287,14 +287,14 @@
               </div>
             </section>
 
-            <!-- SmartP2P 加速权限与个人每日上限 -->
+            <!-- 穿云速连 (SmartLink) 权限与个人每日上限 -->
             <section class="drawer-section">
-              <div class="section-title">⚡ SmartP2P 极速加速（共享实例额度池）</div>
+              <div class="section-title">⚡ 穿云速连 · SmartLink（共享实例额度池）</div>
               <div class="toggle-list">
                 <label class="toggle-item" :class="{ active: !!formPolicy.smart_p2p_enabled }">
                   <input type="checkbox" v-model="formPolicy.smart_p2p_enabled" />
                   <div class="toggle-text">
-                    <div class="toggle-title">允许该普通账户使用 SmartP2P</div>
+                    <div class="toggle-title">允许该普通账户使用穿云速连</div>
                     <div class="toggle-desc">
                       今日已用 {{ props.user.smart_p2p_used_today || 0 }} 次；关闭后该账户仅走标准 WebRTC / 默认线路
                     </div>

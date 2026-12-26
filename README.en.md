@@ -25,8 +25,7 @@
 A low-latency private cloud phone and remote Android control platform built on WebRTC and Scrcpy, supporting clientless browser access, native desktop clients, and a native Android app.
 
 <p align="center">
-  <img src="screenshot/screenshot-pc.png" width="70%" />
-  <img src="screenshot/screenshot-phone.jpg" width="20%" />
+  <img src="screenshot/hero-demo.gif" width="90%" alt="ScrcpyOverWebRTC Multi-Platform Demo" />
 </p>
 
 ## 1. Core Features

@@ -25,8 +25,7 @@
 基于 WebRTC 与 Scrcpy 的低延迟私有云手机与真机远控方案，支持浏览器免客户端访问、桌面客户端与 Android 原生客户端。
 
 <p align="center">
-  <img src="screenshot/screenshot-pc.png" width="70%" />
-  <img src="screenshot/screenshot-phone.jpg" width="20%" />
+  <img src="screenshot/hero-demo.gif" width="90%" alt="穿云投屏多端操作演示" />
 </p>
 
 ## 1. 核心特性
